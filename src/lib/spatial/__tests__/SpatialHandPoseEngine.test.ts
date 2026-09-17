@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { SpatialHandPoseEngine } from '../SpatialHandPoseEngine'
 import { projectionContext, spatialFrame, spatialHand } from './fixtures'
 import { extractSpatialHandPose } from '../extractSpatialHandPose'
+import { rawGesture } from '../../gestures/__tests__/fixtures'
 
 describe('SpatialHandPoseEngine', () => {
   it('requires a stable open palm at the configured threshold', () => {
@@ -80,5 +81,29 @@ describe('SpatialHandPoseEngine', () => {
     for (let time = 16; time < 200; time += 16) {
       expect(engine.processSemanticFrame(spatialFrame(time, [degenerate]), projectionContext, 1).interactionPose).toBeNull()
     }
+  })
+
+  it('publishes projected per-track pinch semantics with a genuine acquisition edge', () => {
+    const engine = new SpatialHandPoseEngine()
+    const primary = spatialHand(2)
+    const secondary = spatialHand(3)
+    const open = engine.processSemanticFrame(spatialFrame(0, [primary, secondary]), projectionContext, 2)
+    expect(open.pinchSamples).toEqual([
+      expect.objectContaining({ trackId: 2, anchor: { x: 0.5, y: 0.5 }, pinching: false, acquired: false }),
+      expect.objectContaining({ trackId: 3, anchor: { x: 0.5, y: 0.5 }, pinching: false, acquired: false }),
+    ])
+
+    secondary.rawGesture = rawGesture('pinch')
+    secondary.stableGesture = rawGesture('pinch')
+    const acquired = engine.processSemanticFrame(spatialFrame(16, [primary, secondary]), projectionContext, 2)
+    expect(acquired.pinchSamples[1]).toMatchObject({ trackId: 3, phase: 'closed', pinching: true, acquired: true })
+    const held = engine.processSemanticFrame(spatialFrame(32, [primary, secondary]), projectionContext, 2)
+    expect(held.pinchSamples[1]).toMatchObject({ pinching: true, acquired: false })
+
+    const firstSeenHeld = spatialHand(4)
+    firstSeenHeld.rawGesture = rawGesture('pinch')
+    firstSeenHeld.stableGesture = rawGesture('pinch')
+    expect(engine.processSemanticFrame(spatialFrame(48, [primary, secondary, firstSeenHeld]), projectionContext, 2)
+      .pinchSamples[2]).toMatchObject({ pinching: true, acquired: false })
   })
 })

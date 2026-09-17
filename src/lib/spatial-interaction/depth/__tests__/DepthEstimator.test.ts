@@ -65,6 +65,17 @@ describe('DepthEstimator apparent-scale control', () => {
     expect(estimator.current().relativeDepth).toBeGreaterThan(1)
   })
 
+  it('rebases immediately from current evidence after another transform owner releases control', () => {
+    const estimator = new DepthEstimator()
+    const rebased = estimator.rebaseGrab(evidence(1000, 1.4))
+    expect(rebased.trackingValid).toBe(true)
+    expect(rebased.relativeDepth).toBe(1)
+    expect(rebased.rawPalmScale).toBe(rebased.baselinePalmScale)
+    estimator.observe(evidence(1016, 1.6))
+    expect(estimator.current().trackingValid).toBe(true)
+    expect(estimator.current().relativeDepth).toBeGreaterThan(1)
+  })
+
   it('moves relative depth monotonically down for decreasing scale ratios', () => {
     const estimator = new DepthEstimator()
     const time = begin(estimator)

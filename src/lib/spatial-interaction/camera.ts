@@ -13,6 +13,12 @@ export const SPATIAL_INTERACTION_POLICY = Object.freeze({
   minimumTargetRadius: 0.12,
   minimumCameraDistance: 0.45,
   maximumCameraDistance: 12,
+  // Palm anchoring currently yields about 0.17..2.11 world scale. These absolute
+  // limits preserve roughly 0.25x..4x experimentation at those observed extremes.
+  minimumScale: 0.04,
+  maximumScale: 8.5,
+  scaleSmoothingMs: 70,
+  minimumTwoHandDistance: 0.01,
 })
 
 export const PALM_HOLOGRAM_TARGET_ID = 'palm-hologram'

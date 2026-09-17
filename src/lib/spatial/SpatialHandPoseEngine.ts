@@ -1,5 +1,7 @@
 import type { EnrichedHand, EnrichedTrackingFrame } from '../../types/gestures'
 import type { SpatialHandPose } from '../../types/spatial'
+import type { SemanticPinchSample } from '../../types/spatialInteraction'
+import { projectSourceToViewport } from '../coordinates'
 import type { DepthEvidence } from '../spatial-interaction/depth'
 import { SPATIAL_POSE_POLICY } from './config'
 import { extractDepthEvidence, extractSpatialHandPose, type SpatialProjectionContext } from './extractSpatialHandPose'
@@ -13,6 +15,7 @@ export interface SpatialSemanticFrame {
   anchorPose: SpatialHandPose | null
   interactionPose: SpatialHandPose | null
   depthEvidence: DepthEvidence | null
+  pinchSamples: readonly SemanticPinchSample[]
 }
 
 export class SpatialHandPoseEngine {
@@ -20,6 +23,7 @@ export class SpatialHandPoseEngine {
   private readonly confidenceThreshold: number
   private current: SpatialHandPose | null = null
   private interactionPose: SpatialHandPose | null = null
+  private readonly pinchActive = new Map<number, boolean>()
 
   constructor(options: Partial<SpatialHandPoseEngineOptions> = {}) {
     this.confidenceThreshold = options.confidenceThreshold ?? SPATIAL_POSE_POLICY.openPalmConfidence
@@ -61,16 +65,48 @@ export class SpatialHandPoseEngine {
     this.interactionPose = interactionHand
       ? extractSpatialHandPose(interactionHand, frame.timestampMs, context, this.interactionPose, true)
       : null
+    const pinchSamples = frame.hands.map((hand): SemanticPinchSample => {
+      const previous = this.pinchActive.get(hand.trackId)
+      const phase = hand.rawGesture.pinchEvidence.phase
+      const uncertain = phase === 'ambiguous' || phase === 'unavailable'
+      const pinching = uncertain
+        ? previous ?? false
+        : phase === 'closed' && hand.stableGesture.gesture === 'pinch'
+      this.pinchActive.set(hand.trackId, pinching)
+      const anchor = hand.rawGesture.anchors.pinch
+      let projected = null
+      if (anchor && Number.isFinite(anchor.x) && Number.isFinite(anchor.y)) {
+        try {
+          projected = projectSourceToViewport(anchor, context.sourceWidth, context.sourceHeight,
+            context.viewportWidth, context.viewportHeight, context.mirrorX)
+        } catch {
+          projected = null
+        }
+      }
+      return {
+        trackId: hand.trackId,
+        timestampMs: frame.timestampMs,
+        anchor: projected,
+        phase,
+        pinching,
+        acquired: previous === false && pinching,
+      }
+    })
+    for (const trackId of this.pinchActive.keys()) {
+      if (!frame.hands.some((hand) => hand.trackId === trackId)) this.pinchActive.delete(trackId)
+    }
     return {
       anchorPose,
       interactionPose: this.interactionPose,
       depthEvidence: interactionHand ? extractDepthEvidence(interactionHand, frame.timestampMs, context) : null,
+      pinchSamples,
     }
   }
 
   reset(): void {
     this.current = null
     this.interactionPose = null
+    this.pinchActive.clear()
     this.filter.reset()
   }
 

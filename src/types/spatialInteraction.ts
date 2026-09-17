@@ -1,9 +1,10 @@
+import type { PinchEvidencePhase } from './gestures'
 import type { Position2D, InteractionEndReason, InteractionFrame } from './interaction'
 import type { SpatialHandPose, SpatialQuaternion, SpatialVector2, SpatialVector3 } from './spatial'
 import type { DepthEstimate, DepthEvidence } from '../lib/spatial-interaction/depth/types'
 
 export type HologramOwnershipMode = 'palm-anchored' | 'grabbed' | 'free'
-export type SpatialInteractionState = 'idle' | 'hovering' | 'grabbed'
+export type SpatialInteractionState = 'idle' | 'hovering' | 'grabbed' | 'two-hand'
 export type SpatialCursorState = 'normal' | 'spatial-hover' | 'spatial-grabbed'
 
 export interface SpatialRay {
@@ -17,11 +18,21 @@ export interface SpatialTransform {
   scale: number
 }
 
+export interface SemanticPinchSample {
+  trackId: number
+  timestampMs: number
+  anchor: Position2D | null
+  phase: PinchEvidencePhase
+  pinching: boolean
+  acquired: boolean
+}
+
 export interface SpatialInteractionInputs {
   interactionFrame: InteractionFrame
   anchorPose: SpatialHandPose | null
   interactionPose?: SpatialHandPose | null
   depthEvidence: DepthEvidence | null
+  pinchSamples?: readonly SemanticPinchSample[]
   viewport: { width: number; height: number }
   debugEnabled: boolean
 }
@@ -49,6 +60,24 @@ export interface SpatialInteractionDebug {
   lastEvent: SpatialInteractionEvent['type'] | null
   depth: DepthEstimate
   rotation: RotationDebug
+  twoHand: TwoHandDebug
+}
+
+export interface TwoHandDebug {
+  state: 'inactive' | 'locked' | 'held' | 'transition'
+  primaryTrackId: number | null
+  secondaryTrackId: number | null
+  primaryAnchor: Position2D | null
+  secondaryAnchor: Position2D | null
+  initialDistance: number | null
+  currentDistance: number | null
+  ratio: number
+  initialScale: number | null
+  targetScale: number | null
+  appliedScale: number | null
+  midpoint: Position2D | null
+  holdReason: string | null
+  transitionReason: string | null
 }
 
 export interface RotationDebug {

@@ -87,6 +87,33 @@ export class DepthEstimator {
     return this.snapshot()
   }
 
+  /** Starts a fresh relative baseline from current evidence after another transform owner releases control. */
+  rebaseGrab(evidence: DepthEvidence): DepthEstimate {
+    const scale = apparentPalmScale(evidence.distances, evidence.validMask, this.config.minimumSegmentDistance)
+    if (!this.validIdentity(evidence) || !(scale > 0) || !Number.isFinite(scale)) {
+      this.endGrab()
+      this.estimate = heldEstimate(evidence.timestampMs)
+      return this.snapshot()
+    }
+    this.grabbing = true
+    this.trackId = evidence.trackId
+    this.projectionId = evidence.projectionId
+    this.lastObservedTimestamp = evidence.timestampMs
+    this.lastTimestamp = evidence.timestampMs
+    this.baselinePalmScale = scale
+    this.baselineReady = true
+    this.lastAppliedLog = 0
+    this.filter.reset(0)
+    this.estimate = {
+      ...heldEstimate(evidence.timestampMs),
+      rawPalmScale: scale,
+      baselinePalmScale: scale,
+      trackingValid: true,
+    }
+    this.trace.push(this.estimate)
+    return this.snapshot()
+  }
+
   endGrab(): void {
     this.grabbing = false
     this.baselineReady = false

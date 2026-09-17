@@ -32,6 +32,7 @@ export function DebugPanel({ snapshot, semantics, getDepthTraceJSON }: DebugPane
   const spatialPosition = spatial?.transform?.position
   const depth = spatialDebug?.depth
   const rotation = spatialDebug?.rotation
+  const twoHand = spatialDebug?.twoHand
   const degrees = (angle: number | null | undefined) => angle == null ? '—' : `${(angle * 180 / Math.PI).toFixed(2)}°`
 
   const copyDepthTrace = async () => {
@@ -105,6 +106,22 @@ export function DebugPanel({ snapshot, semantics, getDepthTraceJSON }: DebugPane
           <span>GRAB OFFSET</span><span>{spatialDebug?.grabOffset ? `${spatialDebug.grabOffset.x.toFixed(3)} ${spatialDebug.grabOffset.y.toFixed(3)}` : '—'}</span>
           <span>DEPTH / DURATION</span><span>{spatialDebug ? `${spatialDebug.depthRatio.toFixed(2)} / ${Math.round(spatialDebug.grabDurationMs)}ms` : '—'}</span>
           <span>SPATIAL EVENT</span><span>{spatialDebug?.lastEvent?.toUpperCase() ?? '—'}</span>
+          <span>TWO-HAND LOCK</span><span>{twoHand?.state.toUpperCase() ?? 'INACTIVE'}</span>
+        </div>
+        <div className="debug-depth">
+          <div className="debug-section-heading">TWO-HAND SCALE</div>
+          <div className="debug-interaction-grid">
+            <span>TRACKS</span><span>{twoHand ? `H${twoHand.primaryTrackId ?? '—'} / H${twoHand.secondaryTrackId ?? '—'}` : '—'}</span>
+            <span>ANCHORS</span><span>{twoHand?.primaryAnchor && twoHand.secondaryAnchor
+              ? `${twoHand.primaryAnchor.x.toFixed(3)} ${twoHand.primaryAnchor.y.toFixed(3)} / ${twoHand.secondaryAnchor.x.toFixed(3)} ${twoHand.secondaryAnchor.y.toFixed(3)}` : '—'}</span>
+            <span>DISTANCE INITIAL / CURRENT</span><span>{twoHand?.initialDistance != null && twoHand.currentDistance != null
+              ? `${twoHand.initialDistance.toFixed(3)} / ${twoHand.currentDistance.toFixed(3)}` : '—'}</span>
+            <span>RATIO</span><span>{twoHand?.ratio.toFixed(3) ?? '—'}</span>
+            <span>SCALE INITIAL / TARGET / APPLIED</span><span>{twoHand?.initialScale != null && twoHand.targetScale != null && twoHand.appliedScale != null
+              ? `${twoHand.initialScale.toFixed(3)} / ${twoHand.targetScale.toFixed(3)} / ${twoHand.appliedScale.toFixed(3)}` : '—'}</span>
+            <span>MIDPOINT</span><span>{twoHand?.midpoint ? `${twoHand.midpoint.x.toFixed(3)} ${twoHand.midpoint.y.toFixed(3)}` : '—'}</span>
+            <span>HOLD / TRANSITION</span><span>{twoHand ? `${twoHand.holdReason ?? 'NONE'} / ${twoHand.transitionReason ?? 'NONE'}` : '—'}</span>
+          </div>
         </div>
         <div className="debug-depth">
           <div className="debug-section-heading">DEPTH</div>
