@@ -218,6 +218,39 @@ button:focus-visible {
 
 .hud-readout strong { color: #81f9ff; font-size: 9px; font-weight: 700; }
 
+.workspace-controls {
+  position: absolute;
+  left: 50%;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  display: grid;
+  width: min(520px, calc(100vw - 32px));
+  translate: -50% 0;
+  gap: 5px;
+  padding: 8px 10px;
+  border-block: 1px solid rgba(105, 239, 246, .34);
+  color: rgba(217, 251, 255, .72);
+  background: rgba(0, 8, 10, .82);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .12em;
+}
+
+.workspace-title { color: #81f9ff; }
+.workspace-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.workspace-button {
+  min-height: 34px;
+  padding-inline: 9px;
+  border: 1px solid rgba(105, 239, 246, .25);
+  color: #d9fbff;
+  background: rgba(4, 25, 29, .72);
+  font-size: 9px;
+  font-weight: 750;
+  letter-spacing: .08em;
+}
+.workspace-button[data-hovered="true"] { border-color: #81f9ff; background: rgba(5, 36, 41, .94); }
+.workspace-button[data-pressed="true"] { color: #ffcf78; border-color: #ffb94a; }
+.workspace-status { color: rgba(217, 251, 255, .64); font-variant-numeric: tabular-nums; }
+
 .debug-toggle {
   position: absolute;
   right: max(16px, env(safe-area-inset-right));
@@ -425,6 +458,8 @@ button:focus-visible {
   .hud-control-hardware { bottom: 17%; left: max(18px, env(safe-area-inset-left)); }
   .hud-control-network { right: max(18px, env(safe-area-inset-right)); bottom: 17%; }
   .debug-panel { top: 160px; max-height: 40vh; overflow: auto; translate: none; }
+  .workspace-controls { bottom: max(8px, env(safe-area-inset-bottom)); }
+  .workspace-button { flex: 1 1 auto; }
 }
 
 @media (orientation: landscape) and (max-height: 520px) {

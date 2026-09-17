@@ -33,6 +33,7 @@ export function DebugPanel({ snapshot, semantics, getDepthTraceJSON }: DebugPane
   const depth = spatialDebug?.depth
   const rotation = spatialDebug?.rotation
   const twoHand = spatialDebug?.twoHand
+  const workspace = spatial?.workspace
   const degrees = (angle: number | null | undefined) => angle == null ? '—' : `${(angle * 180 / Math.PI).toFixed(2)}°`
 
   const copyDepthTrace = async () => {
@@ -107,6 +108,21 @@ export function DebugPanel({ snapshot, semantics, getDepthTraceJSON }: DebugPane
           <span>DEPTH / DURATION</span><span>{spatialDebug ? `${spatialDebug.depthRatio.toFixed(2)} / ${Math.round(spatialDebug.grabDurationMs)}ms` : '—'}</span>
           <span>SPATIAL EVENT</span><span>{spatialDebug?.lastEvent?.toUpperCase() ?? '—'}</span>
           <span>TWO-HAND LOCK</span><span>{twoHand?.state.toUpperCase() ?? 'INACTIVE'}</span>
+        </div>
+        <div className="debug-depth">
+          <div className="debug-section-heading">WORKSPACE</div>
+          <div className="debug-interaction-grid">
+            <span>OBJECTS / VISIBLE</span><span>{workspace ? `${workspace.objects.length} / ${workspace.objects.filter(({ visible }) => visible).length}` : '3 / 0'}</span>
+            <span>HOVERED</span><span>{workspace?.hoveredObjectId ?? '—'}</span>
+            <span>GRABBED</span><span>{workspace?.grabbedObjectId ?? '—'}</span>
+            <span>SELECTED</span><span>{workspace?.selectedObjectId ?? '—'}</span>
+            {workspace?.objects.flatMap((object) => [
+              <span key={`${object.id}:label`}>{object.id.toUpperCase()}</span>,
+              <span key={`${object.id}:value`}>{object.transform
+                ? `${object.type.toUpperCase()} ${object.mode.toUpperCase()} | ${object.transform.position.x.toFixed(2)} ${object.transform.position.y.toFixed(2)} ${object.transform.position.z.toFixed(2)} | ${quaternionText(object.transform.quaternion)} | S${object.transform.scale.toFixed(2)} R${object.effectiveRadius.toFixed(2)} | ${object.visible ? 'VISIBLE' : 'HIDDEN'}`
+                : `${object.type.toUpperCase()} ${object.mode.toUpperCase()} | — | R${object.effectiveRadius.toFixed(2)} | HIDDEN`}</span>,
+            ])}
+          </div>
         </div>
         <div className="debug-depth">
           <div className="debug-section-heading">TWO-HAND SCALE</div>

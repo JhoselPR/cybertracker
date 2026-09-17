@@ -2,6 +2,7 @@ import type { PinchEvidencePhase } from './gestures'
 import type { Position2D, InteractionEndReason, InteractionFrame } from './interaction'
 import type { SpatialHandPose, SpatialQuaternion, SpatialVector2, SpatialVector3 } from './spatial'
 import type { DepthEstimate, DepthEvidence } from '../lib/spatial-interaction/depth/types'
+import type { SpatialObjectId, SpatialWorkspaceSnapshot } from './spatialWorkspace'
 
 export type HologramOwnershipMode = 'palm-anchored' | 'grabbed' | 'free'
 export type SpatialInteractionState = 'idle' | 'hovering' | 'grabbed' | 'two-hand'
@@ -118,4 +119,8 @@ export interface HologramSemanticState {
   cursorState: SpatialCursorState
   events: readonly SpatialInteractionEvent[]
   debug: SpatialInteractionDebug
+  workspace: SpatialWorkspaceSnapshot
+  hoveredObjectId: SpatialObjectId | null
+  grabbedObjectId: SpatialObjectId | null
+  selectedObjectId: SpatialObjectId | null
 }

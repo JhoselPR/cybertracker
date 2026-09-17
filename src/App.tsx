@@ -68,7 +68,7 @@ export function App() {
       />
       <canvas ref={canvasRef} className="tracking-layer" data-visible={snapshot.debug || undefined} aria-hidden="true" />
       <PalmHologram channel={spatialRuntime.channel} debug={snapshot.debug} enabled={status.kind === 'ready'} />
-      <CyberHud runtime={runtime} spatialChannel={spatialRuntime.channel} />
+      <CyberHud runtime={runtime} spatialRuntime={spatialRuntime} />
 
       {status.kind === 'ready' && snapshot.debug ? (
         <DebugPanel

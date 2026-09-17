@@ -16,8 +16,11 @@ import { normalizedPointerToNdc, perspectiveCameraRay, unprojectNdcAtDepth, worl
 import { SpatialTargetRegistry } from './SpatialTargetRegistry'
 import { DEPTH_CONFIG, DepthEstimator, type DepthEstimate } from './depth'
 import { emptyRotationDebug, GrabRotation } from './rotation'
+import type { SpatialObjectId } from '../../types/spatialWorkspace'
+import { SpatialWorkspace } from './SpatialWorkspace'
 
 interface GrabCapture {
+  objectId: SpatialObjectId
   primaryTrackId: number
   initialDistance: number
   offsetNdc: SpatialVector2
@@ -70,6 +73,7 @@ export function createInitialHologramState(timestampMs = 0): HologramSemanticSta
     timestampMs, rawPalmScale: 1, baselinePalmScale: 1, scaleRatio: 1, filteredScaleRatio: 1,
     relativeDepth: 1, velocity: 0, trackingValid: false,
   }
+  const workspace = new SpatialWorkspace().snapshot()
   return {
     targetId: PALM_HOLOGRAM_TARGET_ID,
     timestampMs,
@@ -84,6 +88,10 @@ export function createInitialHologramState(timestampMs = 0): HologramSemanticSta
     opacity: 1,
     cursorState: 'normal',
     events: [],
+    workspace,
+    hoveredObjectId: null,
+    grabbedObjectId: null,
+    selectedObjectId: 'core',
     debug: {
       targetId: null, ray: null, grabOffset: null, depthRatio: 1, grabDurationMs: 0, lastEvent: null,
       depth, rotation: emptyRotationDebug(), twoHand: emptyTwoHandDebug(),
@@ -93,20 +101,26 @@ export function createInitialHologramState(timestampMs = 0): HologramSemanticSta
 
 export class SpatialInteractionEngine {
   readonly registry: SpatialTargetRegistry
+  readonly workspace: SpatialWorkspace
   private state = createInitialHologramState()
   private hoveredId: string | null = null
   private capture: GrabCapture | null = null
   private readonly depthEstimator: DepthEstimator
 
-  constructor(registry = new SpatialTargetRegistry(), depthEstimator = new DepthEstimator({ debugEnabled: import.meta.env.DEV })) {
+  constructor(
+    registry = new SpatialTargetRegistry(),
+    depthEstimator = new DepthEstimator({ debugEnabled: import.meta.env.DEV }),
+    workspace = new SpatialWorkspace(),
+  ) {
     this.registry = registry
     this.depthEstimator = depthEstimator
-    this.registry.register({
-      id: PALM_HOLOGRAM_TARGET_ID,
+    this.workspace = workspace
+    for (const object of workspace.getObjects()) this.registry.register({
+      id: object.id,
       enabled: false,
       center: { x: 0, y: 0, z: 0 },
-      enterRadius: 0.2,
-      exitRadius: 0.24,
+      enterRadius: object.effectiveRadius,
+      exitRadius: object.effectiveRadius * SPATIAL_INTERACTION_POLICY.targetExitRadiusScale,
     })
   }
 
@@ -114,28 +128,42 @@ export class SpatialInteractionEngine {
     const { interactionFrame, anchorPose, depthEvidence, viewport, debugEnabled } = inputs
     this.depthEstimator.setDebugEnabled(debugEnabled)
     const events: SpatialInteractionEvent[] = []
-    let transform = this.state.transform ? copyTransform(this.state.transform) : null
-    let mode = this.state.mode
+    const pendingId = this.workspace.snapshot().pendingMaterializationObjectId
+    if (pendingId && anchorPose) {
+      this.endCapture()
+      this.workspace.materialize(pendingId, this.anchoredTransform(anchorPose, viewport))
+    }
+    let activeId = this.capture?.objectId ?? this.workspace.snapshot().selectedObjectId
+    let activeObject = activeId ? this.workspace.getObject(activeId) : null
+    let transform = activeObject?.transform ? copyTransform(activeObject.transform) : null
+    let mode = activeObject?.mode === 'hidden' ? 'palm-anchored' : activeObject?.mode ?? 'palm-anchored'
     let ray: SpatialRay | null = null
     let rotationDebug = { ...emptyRotationDebug(), objectQuaternion: transform?.quaternion ?? null }
     let twoHandDebug = emptyTwoHandDebug()
 
-    if (mode === 'palm-anchored' && anchorPose) transform = this.anchoredTransform(anchorPose, viewport)
-    if (transform) this.syncTarget(transform)
+    if (activeId && activeObject?.mode === 'palm-anchored' && anchorPose) {
+      transform = this.anchoredTransform(anchorPose, viewport)
+      this.workspace.updateTransform(activeId, transform, 'palm-anchored')
+    }
+    this.syncTargets()
 
     const pointer = interactionFrame.pointer
     const semanticPointer = pointer?.position ?? interactionFrame.events.at(-1)?.position ?? null
     if (semanticPointer) ray = perspectiveCameraRay(semanticPointer, viewport, HOLOGRAM_CAMERA.position, HOLOGRAM_CAMERA.verticalFovDegrees)
 
-    if (mode !== 'grabbed') this.updateHover(ray, transform, interactionFrame, events)
+    if (mode !== 'grabbed') this.updateHover(ray, interactionFrame, events)
 
     const pinchStart = interactionFrame.events.find((event) => event.type === 'pinchstart')
     if (mode !== 'grabbed' && !pinchStart) this.depthEstimator.observe(depthEvidence, interactionFrame.timestampMs)
-    if (this.hoveredId && transform && pinchStart && interactionFrame.primaryTrackId !== null
+    const hoveredObject = this.hoveredId ? this.workspace.getObject(this.hoveredId as SpatialObjectId) : null
+    if (this.hoveredId && hoveredObject?.transform && pinchStart && interactionFrame.primaryTrackId !== null
       && depthEvidence?.trackId === interactionFrame.primaryTrackId) {
+      activeId = this.hoveredId as SpatialObjectId
+      transform = copyTransform(hoveredObject.transform)
       const pointerNdc = normalizedPointerToNdc(pinchStart.position)
       const objectNdc = worldPointToNdc(transform.position, viewport, HOLOGRAM_CAMERA.position, HOLOGRAM_CAMERA.verticalFovDegrees)
       this.capture = {
+        objectId: activeId,
         primaryTrackId: interactionFrame.primaryTrackId,
         initialDistance: HOLOGRAM_CAMERA.position.z - transform.position.z,
         offsetNdc: { x: objectNdc.x - pointerNdc.x, y: objectNdc.y - pointerNdc.y },
@@ -159,7 +187,8 @@ export class SpatialInteractionEngine {
       }
       this.depthEstimator.beginGrab(depthEvidence.trackId, interactionFrame.timestampMs, depthEvidence.projectionId)
       mode = 'grabbed'
-      events.push(this.event('grabstart', transform, interactionFrame, ray))
+      this.workspace.setGrabbed(activeId)
+      events.push(this.event('grabstart', activeId, transform, interactionFrame, ray))
     }
 
     if (mode === 'grabbed' && this.capture && transform) {
@@ -170,19 +199,22 @@ export class SpatialInteractionEngine {
       ))
       if (terminal) {
         const reason = terminal.reason
+        const releasedId = this.capture.objectId
         twoHandDebug = this.capture.twoHandStartedAtMs === null ? emptyTwoHandDebug() : {
           ...this.twoHandDebug(this.capture, transform, inputs.pinchSamples ?? []),
           state: 'transition',
           transitionReason: 'primary-release-free',
         }
         events.push(reason === 'released'
-          ? this.event('grabend', transform, interactionFrame, ray)
-          : { ...this.event('grabcancel', transform, interactionFrame, ray), type: 'grabcancel', reason })
+          ? this.event('grabend', releasedId, transform, interactionFrame, ray)
+          : { ...this.event('grabcancel', releasedId, transform, interactionFrame, ray), type: 'grabcancel', reason })
         mode = 'free'
+        this.workspace.updateTransform(releasedId, transform, 'free')
+        this.workspace.releaseGrab()
         this.capture = null
         rotationDebug = { ...emptyRotationDebug(), objectQuaternion: transform.quaternion }
         this.depthEstimator.endGrab()
-        this.updateHover(reason === 'released' ? ray : null, transform, interactionFrame, events)
+        this.updateHover(reason === 'released' ? ray : null, interactionFrame, events)
       } else {
         const pinchSamples = inputs.pinchSamples ?? []
         this.capture.twoHandTransitionReason = null
@@ -216,7 +248,8 @@ export class SpatialInteractionEngine {
               transform.scale += (this.capture.targetScale - transform.scale) * amount
               transform.position = { ...this.capture.initialObjectPosition! }
               transform.quaternion = { ...this.capture.initialObjectQuaternion! }
-              this.syncTarget(transform)
+              this.workspace.updateTransform(this.capture.objectId, transform, 'grabbed')
+              this.syncTargets()
             } else {
               this.capture.twoHandHoldReason = 'degenerate-distance'
             }
@@ -272,8 +305,9 @@ export class SpatialInteractionEngine {
                 quaternion: { ...transform.quaternion },
                 scale: this.capture.scale,
               }
-              this.syncTarget(transform)
-              events.push({ ...this.event('grabmove', transform, interactionFrame, ray), type: 'grabmove', depthRatio })
+              this.workspace.updateTransform(this.capture.objectId, transform, 'grabbed')
+              this.syncTargets()
+              events.push({ ...this.event('grabmove', this.capture.objectId, transform, interactionFrame, ray), type: 'grabmove', depthRatio })
             }
             this.depthEstimator.recordWorldZ(interactionFrame.timestampMs, transform.position.z,
               dt > 0 ? (transform.position.z - previousWorldZ) / dt : 0)
@@ -283,13 +317,22 @@ export class SpatialInteractionEngine {
       }
     }
 
-    const grabbed = mode === 'grabbed'
-    const hovered = !grabbed && this.hoveredId === PALM_HOLOGRAM_TARGET_ID
+    if (this.capture && transform) this.workspace.updateTransform(this.capture.objectId, transform, 'grabbed')
+    else if (activeId && transform && activeObject?.mode !== 'hidden') {
+      this.workspace.updateTransform(activeId, transform, mode)
+    }
+    const workspace = this.workspace.snapshot()
+    activeId = workspace.grabbedObjectId ?? workspace.selectedObjectId
+    activeObject = activeId ? this.workspace.getObject(activeId) : null
+    transform = activeObject?.transform ? copyTransform(activeObject.transform) : null
+    mode = activeObject?.mode === 'hidden' ? 'palm-anchored' : activeObject?.mode ?? 'palm-anchored'
+    const grabbed = workspace.grabbedObjectId !== null
+    const hovered = !grabbed && workspace.hoveredObjectId === activeId
     const lastEvent = events.at(-1)?.type ?? this.state.debug.lastEvent
     const depthEstimate = this.depthEstimator.current()
     const depthRatio = events.find((event) => event.type === 'grabmove')?.depthRatio ?? (grabbed ? this.state.debug.depthRatio : 1)
     this.state = {
-      targetId: PALM_HOLOGRAM_TARGET_ID,
+      targetId: activeId ?? PALM_HOLOGRAM_TARGET_ID,
       timestampMs: interactionFrame.timestampMs,
       mode,
       interactionState: grabbed && this.capture?.twoHandStartedAtMs !== null ? 'two-hand' : grabbed ? 'grabbed' : hovered ? 'hovering' : 'idle',
@@ -298,12 +341,16 @@ export class SpatialInteractionEngine {
       interactionTrackId: interactionFrame.primaryTrackId,
       hovered,
       grabbed,
-      visible: Boolean(transform),
-      opacity: transform ? 1 : 0,
+      visible: Boolean(activeObject?.visible && transform),
+      opacity: activeObject?.visible ? activeObject.opacity : 0,
       cursorState: grabbed ? 'spatial-grabbed' : hovered ? 'spatial-hover' : 'normal',
       events,
+      workspace,
+      hoveredObjectId: workspace.hoveredObjectId,
+      grabbedObjectId: workspace.grabbedObjectId,
+      selectedObjectId: workspace.selectedObjectId,
       debug: {
-        targetId: transform ? PALM_HOLOGRAM_TARGET_ID : null,
+        targetId: activeId,
         ray,
         grabOffset: this.capture ? { ...this.capture.offsetNdc } : null,
         depthRatio,
@@ -320,12 +367,27 @@ export class SpatialInteractionEngine {
   }
 
   reset(timestampMs = 0): HologramSemanticState {
-    this.capture = null
-    this.hoveredId = null
+    this.endCapture()
     this.depthEstimator.reset()
+    this.workspace.reset()
     this.state = createInitialHologramState(timestampMs)
-    this.registry.update(PALM_HOLOGRAM_TARGET_ID, { enabled: false })
+    this.syncTargets()
     return structuredClone(this.state)
+  }
+
+  selectForMaterialization(id: SpatialObjectId): HologramSemanticState {
+    this.endCapture()
+    this.clearHover()
+    this.workspace.selectForMaterialization(id)
+    return this.refreshWorkspaceState()
+  }
+
+  hideSelected(): HologramSemanticState {
+    this.endCapture()
+    this.clearHover()
+    this.workspace.hideSelected()
+    this.syncTargets()
+    return this.refreshWorkspaceState()
   }
 
   dispose(): void {
@@ -333,6 +395,41 @@ export class SpatialInteractionEngine {
     this.capture = null
     this.hoveredId = null
     this.depthEstimator.reset()
+  }
+
+  private endCapture(): void {
+    if (this.capture) this.workspace.releaseGrab()
+    this.capture = null
+    this.depthEstimator.endGrab()
+  }
+
+  private clearHover(): void {
+    this.hoveredId = null
+    this.workspace.setHovered(null)
+  }
+
+  private refreshWorkspaceState(): HologramSemanticState {
+    const workspace = this.workspace.snapshot()
+    const activeId = workspace.grabbedObjectId ?? workspace.selectedObjectId
+    const object = activeId ? this.workspace.getObject(activeId) : null
+    this.state = {
+      ...this.state,
+      targetId: activeId ?? PALM_HOLOGRAM_TARGET_ID,
+      mode: object?.mode === 'grabbed' ? 'grabbed' : object?.mode === 'free' ? 'free' : 'palm-anchored',
+      interactionState: 'idle',
+      transform: object?.transform ? copyTransform(object.transform) : null,
+      hovered: false,
+      grabbed: false,
+      visible: Boolean(object?.visible && object.transform),
+      opacity: object?.visible ? object.opacity : 0,
+      cursorState: 'normal',
+      events: [],
+      workspace,
+      hoveredObjectId: workspace.hoveredObjectId,
+      grabbedObjectId: workspace.grabbedObjectId,
+      selectedObjectId: workspace.selectedObjectId,
+    }
+    return structuredClone(this.state)
   }
 
   exportDepthTraceJSON(): string | null {
@@ -380,7 +477,7 @@ export class SpatialInteractionEngine {
         || !this.currentSample(sample, inputs.interactionFrame.timestampMs)) continue
       const ray = perspectiveCameraRay(sample.anchor, inputs.viewport, HOLOGRAM_CAMERA.position,
         HOLOGRAM_CAMERA.verticalFovDegrees)
-      const hit = this.registry.hit(PALM_HOLOGRAM_TARGET_ID, ray, 'enter')
+      const hit = this.registry.hit(this.capture.objectId, ray, 'enter')
       if (!hit) continue
       if (!selected || hit.distance < selected.hitDistance
         || (hit.distance === selected.hitDistance && sample.trackId < selected.sample.trackId)) {
@@ -466,43 +563,52 @@ export class SpatialInteractionEngine {
     }
   }
 
-  private syncTarget(transform: SpatialTransform): void {
-    const enterRadius = Math.max(SPATIAL_INTERACTION_POLICY.minimumTargetRadius,
-      transform.scale * SPATIAL_INTERACTION_POLICY.targetRadiusScale)
-    this.registry.update(PALM_HOLOGRAM_TARGET_ID, {
-      enabled: true,
-      center: transform.position,
-      enterRadius,
-      exitRadius: enterRadius * SPATIAL_INTERACTION_POLICY.targetExitRadiusScale,
-    })
+  private syncTargets(): void {
+    for (const object of this.workspace.getObjects()) {
+      this.registry.update(object.id, {
+        enabled: object.visible && Boolean(object.transform),
+        center: object.transform?.position ?? { x: 0, y: 0, z: 0 },
+        enterRadius: object.effectiveRadius,
+        exitRadius: object.effectiveRadius * SPATIAL_INTERACTION_POLICY.targetExitRadiusScale,
+      })
+    }
   }
 
   private updateHover(
     ray: SpatialRay | null,
-    transform: SpatialTransform | null,
     frame: SpatialInteractionInputs['interactionFrame'],
     events: SpatialInteractionEvent[],
   ): void {
     let nextId: string | null = null
-    if (ray && transform) {
+    if (ray) {
       const retained = this.hoveredId ? this.registry.hit(this.hoveredId, ray, 'exit') : null
-      nextId = retained?.target.id ?? this.registry.nearestPositiveHit(ray, 'enter')?.target.id ?? null
+      nextId = retained?.target.id
+        ?? this.registry.nearestPositiveHit(ray, 'enter', this.workspace.snapshot().selectedObjectId)?.target.id
+        ?? null
     }
     if (nextId === this.hoveredId) return
-    if (this.hoveredId && transform) events.push(this.event('spatialleave', transform, frame, ray))
+    if (this.hoveredId) {
+      const previous = this.workspace.getObject(this.hoveredId as SpatialObjectId)
+      if (previous.transform) events.push(this.event('spatialleave', previous.id, previous.transform, frame, ray))
+    }
     this.hoveredId = nextId
-    if (this.hoveredId && transform) events.push(this.event('spatialenter', transform, frame, ray))
+    this.workspace.setHovered(nextId as SpatialObjectId | null)
+    if (this.hoveredId) {
+      const next = this.workspace.getObject(this.hoveredId as SpatialObjectId)
+      if (next.transform) events.push(this.event('spatialenter', next.id, next.transform, frame, ray))
+    }
   }
 
   private event(
     type: 'spatialenter' | 'spatialleave' | 'grabstart' | 'grabmove' | 'grabend' | 'grabcancel',
+    objectId: SpatialObjectId,
     transform: SpatialTransform,
     frame: SpatialInteractionInputs['interactionFrame'],
     ray: SpatialRay | null,
   ): SpatialInteractionEvent {
     const base = {
       type,
-      targetId: PALM_HOLOGRAM_TARGET_ID,
+      targetId: objectId,
       position: { ...transform.position },
       timestampMs: frame.timestampMs,
       trackId: this.capture?.primaryTrackId ?? frame.primaryTrackId,

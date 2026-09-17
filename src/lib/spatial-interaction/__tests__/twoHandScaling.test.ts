@@ -299,13 +299,13 @@ describe('two-hand uniform scaling', () => {
     const minimumPointerOffset = SPATIAL_INTERACTION_POLICY.minimumTargetRadius / (2 * halfHeight) * 0.9
     const minimumRay = perspectiveCameraRay({ x: 0.5 + minimumPointerOffset, y: 0.5 }, viewport,
       HOLOGRAM_CAMERA.position, HOLOGRAM_CAMERA.verticalFovDegrees)
-    expect(h.engine.registry.hit('palm-hologram', minimumRay, 'enter')).not.toBeNull()
+    expect(h.engine.registry.hit('core', minimumRay, 'enter')).not.toBeNull()
 
     const grown = h.scale(5, 5000)
-    const scaledRadius = grown.transform!.scale * SPATIAL_INTERACTION_POLICY.targetRadiusScale
+    const scaledRadius = h.engine.workspace.getObject('core').baseInteractionRadius * grown.transform!.scale
     const scaledOffset = scaledRadius / (2 * halfHeight) * 0.9
     const scaledRay = perspectiveCameraRay({ x: 0.5 + scaledOffset, y: 0.5 }, viewport,
       HOLOGRAM_CAMERA.position, HOLOGRAM_CAMERA.verticalFovDegrees)
-    expect(h.engine.registry.hit('palm-hologram', scaledRay, 'enter')).not.toBeNull()
+    expect(h.engine.registry.hit('core', scaledRay, 'enter')).not.toBeNull()
   })
 })

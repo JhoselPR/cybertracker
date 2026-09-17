@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react'
 import { useInteractionStore } from '../../hooks/useInteractionStore'
 import type { InteractionRuntime } from '../../lib/interaction-bridge'
-import type { HologramStateChannel } from '../../lib/spatial-interaction'
+import type { SpatialInteractionRuntime } from '../../lib/spatial-interaction'
+import type { SpatialObjectId } from '../../types/spatialWorkspace'
 import { attachPointerInput } from '../../lib/hud-interaction'
 import { HudButton } from './HudButton'
 import { HudPanel } from './HudPanel'
@@ -16,12 +17,13 @@ const PANEL_CONTENT: Record<string, readonly string[]> = {
 
 interface CyberHudProps {
   runtime: InteractionRuntime
-  spatialChannel: HologramStateChannel
+  spatialRuntime: SpatialInteractionRuntime
 }
 
-export function CyberHud({ runtime, spatialChannel }: CyberHudProps) {
+export function CyberHud({ runtime, spatialRuntime }: CyberHudProps) {
   const snapshot = useInteractionStore(runtime)
   const rootRef = useRef<HTMLDivElement>(null)
+  const workspaceStatusRef = useRef<HTMLOutputElement>(null)
 
   useEffect(() => {
     const node = rootRef.current
@@ -33,6 +35,32 @@ export function CyberHud({ runtime, spatialChannel }: CyberHudProps) {
       disconnectBounds()
     }
   }, [runtime])
+
+  useEffect(() => spatialRuntime.channel.subscribe((state) => {
+    if (workspaceStatusRef.current) {
+      const selected = state.workspace.objects.find(({ id }) => id === state.selectedObjectId)
+      workspaceStatusRef.current.textContent = selected
+        ? `${selected.type.toUpperCase()} // ${selected.mode.toUpperCase()}`
+        : 'NO SELECTION'
+    }
+  }), [spatialRuntime])
+
+  const workspaceButton = (id: string, label: string, activate: () => void, disabled = false) => (
+    <HudButton
+      key={id}
+      runtime={runtime}
+      id={id}
+      label={label}
+      className="workspace-button"
+      zRank={4000}
+      hovered={snapshot.hoveredId === id}
+      pressed={snapshot.pressedId === id}
+      captured={snapshot.capturedId === id}
+      dragging={snapshot.dragTargetId === id}
+      disabled={disabled}
+      onActivate={activate}
+    />
+  )
 
   return (
     <div ref={rootRef} className="cyber-hud">
@@ -64,6 +92,20 @@ export function CyberHud({ runtime, spatialChannel }: CyberHudProps) {
           )
         })}
       </nav>
+
+      <section className="workspace-controls" aria-label="Spatial workspace">
+        <span className="workspace-title">WORKSPACE</span>
+        <div className="workspace-actions">
+          {(['core', 'cube', 'orb'] as SpatialObjectId[]).map((id) => workspaceButton(
+            `workspace:${id}`,
+            id.toUpperCase(),
+            () => spatialRuntime.selectForMaterialization(id),
+          ))}
+          {workspaceButton('workspace:hide', 'HIDE', () => spatialRuntime.hideSelected())}
+          {workspaceButton('workspace:reset', 'RESET WORKSPACE', () => spatialRuntime.resetWorkspace())}
+        </div>
+        <output ref={workspaceStatusRef} className="workspace-status" aria-live="polite">CORE // HIDDEN</output>
+      </section>
 
       <div className="hud-readout" aria-hidden="true">
         <span>CYBERTRACKER // INPUT MATRIX</span>
@@ -110,7 +152,7 @@ export function CyberHud({ runtime, spatialChannel }: CyberHudProps) {
         </HudPanel>
       ))}
 
-      <SpatialCursor runtime={runtime} spatialChannel={spatialChannel} />
+      <SpatialCursor runtime={runtime} spatialChannel={spatialRuntime.channel} />
     </div>
   )
 }

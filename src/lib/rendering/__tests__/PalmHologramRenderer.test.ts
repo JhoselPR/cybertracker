@@ -73,7 +73,7 @@ describe('PalmHologramRenderer debug axes without WebGL', () => {
     h.renderer.setDebug(false)
     expect(axes.parent?.visible).toBe(false)
     h.renderer.setDebug(true)
-    expect(h.axes(h.render())).toEqual([axes])
+    expect(h.axes(h.render())).toHaveLength(3)
     h.renderer.dispose()
     h.renderer.dispose()
     h.renderer.setDebug(true)
@@ -88,9 +88,10 @@ describe('PalmHologramRenderer debug axes without WebGL', () => {
     h.renderer.setDebug(true)
     const scene = h.render()
     expect(h.axes(scene)).toHaveLength(0)
-    const root = scene.children[0]
-    expect(root.children[3].children).toHaveLength(0)
-    expect(root.children[3].visible).toBe(false)
+    for (const root of scene.children) {
+      expect(root.children[2].children).toHaveLength(0)
+      expect(root.children[2].visible).toBe(false)
+    }
     h.renderer.dispose()
   })
 })

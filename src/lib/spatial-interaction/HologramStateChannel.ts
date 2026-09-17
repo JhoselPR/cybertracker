@@ -1,12 +1,11 @@
 import type { HologramSemanticState } from '../../types/spatialInteraction'
-import { emptyTwoHandDebug } from './SpatialInteractionEngine'
-import { emptyRotationDebug } from './rotation'
+import { createInitialHologramState } from './SpatialInteractionEngine'
 
 export type HologramStateSubscriber = (state: Readonly<HologramSemanticState>) => void
 
 const clone = (state: HologramSemanticState): HologramSemanticState => structuredClone(state)
 
-export class HologramStateChannel {
+export class SpatialWorkspaceStateChannel {
   private readonly subscribers = new Set<HologramStateSubscriber>()
   private latest: HologramSemanticState
 
@@ -30,29 +29,7 @@ export class HologramStateChannel {
   }
 
   dispose(): void {
-    this.publish({
-      ...this.latest,
-      mode: 'palm-anchored',
-      interactionState: 'idle',
-      transform: null,
-      anchorTrackId: null,
-      interactionTrackId: null,
-      hovered: false,
-      grabbed: false,
-      visible: false,
-      opacity: 0,
-      cursorState: 'normal',
-      events: [],
-      debug: {
-        targetId: null, ray: null, grabOffset: null, depthRatio: 1, grabDurationMs: 0, lastEvent: null,
-         rotation: emptyRotationDebug(),
-         twoHand: emptyTwoHandDebug(),
-        depth: {
-          timestampMs: this.latest.timestampMs, rawPalmScale: 1, baselinePalmScale: 1, scaleRatio: 1,
-          filteredScaleRatio: 1, relativeDepth: 1, velocity: 0, trackingValid: false,
-        },
-      },
-    })
+    this.publish(createInitialHologramState(this.latest.timestampMs))
     this.subscribers.clear()
   }
 
@@ -64,3 +41,6 @@ export class HologramStateChannel {
     }
   }
 }
+
+/** Compatibility alias for Iterations 5–8 consumers. */
+export { SpatialWorkspaceStateChannel as HologramStateChannel }

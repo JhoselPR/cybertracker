@@ -21,4 +21,5 @@ export const SPATIAL_INTERACTION_POLICY = Object.freeze({
   minimumTwoHandDistance: 0.01,
 })
 
-export const PALM_HOLOGRAM_TARGET_ID = 'palm-hologram'
+/** @deprecated Use the selected workspace object id. */
+export const PALM_HOLOGRAM_TARGET_ID = 'core'

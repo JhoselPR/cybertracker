@@ -1,27 +1,32 @@
 import * as THREE from 'three'
 import type { HologramSemanticState } from '../../types/spatialInteraction'
-import { HOLOGRAM_CAMERA, PALM_HOLOGRAM_TARGET_ID } from '../spatial-interaction'
+import type { SpatialObject, SpatialObjectId } from '../../types/spatialWorkspace'
+import { HOLOGRAM_CAMERA } from '../spatial-interaction'
 import { SpatialPresenceController } from '../spatial'
 import type { PalmHologramStatus } from './connectPalmHologram'
 import { HologramFrameLoop } from './HologramFrameLoop'
 
-export class PalmHologramRenderer {
+interface RenderObject {
+  root: THREE.Group
+  body: THREE.Group
+  accents: THREE.Group
+  debug: THREE.Group
+  presence: SpatialPresenceController<SpatialObject>
+  materials: Set<THREE.Material>
+}
+
+const OBJECT_IDS: readonly SpatialObjectId[] = ['core', 'cube', 'orb']
+
+export class SpatialWorkspaceRenderer {
   private readonly renderer: THREE.WebGLRenderer
   private readonly scene = new THREE.Scene()
   private readonly camera = new THREE.PerspectiveCamera(
-    HOLOGRAM_CAMERA.verticalFovDegrees,
-    1,
-    HOLOGRAM_CAMERA.near,
-    HOLOGRAM_CAMERA.far,
+    HOLOGRAM_CAMERA.verticalFovDegrees, 1, HOLOGRAM_CAMERA.near, HOLOGRAM_CAMERA.far,
   )
-  private readonly root = new THREE.Group()
-  private readonly core = new THREE.Group()
-  private readonly rings = new THREE.Group()
-  private readonly orbitals = new THREE.Group()
-  private readonly debug = new THREE.Group()
-  private readonly presence = new SpatialPresenceController<HologramSemanticState>(() => PALM_HOLOGRAM_TARGET_ID)
+  private readonly objects = new Map<SpatialObjectId, RenderObject>()
   private readonly geometries = new Set<THREE.BufferGeometry>()
   private readonly materials = new Set<THREE.Material>()
+  private readonly textures = new Set<THREE.Texture>()
   private readonly baseOpacity = new Map<THREE.Material, number>()
   private readonly resizeObserver: ResizeObserver | null
   private readonly frameLoop: HologramFrameLoop
@@ -29,20 +34,13 @@ export class PalmHologramRenderer {
   private debugEnabled = false
   private renderedVisibleFrame = false
 
-  constructor(
-    private readonly canvas: HTMLCanvasElement,
-    onStatus: (status: PalmHologramStatus) => void,
-  ) {
+  constructor(private readonly canvas: HTMLCanvasElement, onStatus: (status: PalmHologramStatus) => void) {
     const context = canvas.getContext('webgl2', { alpha: true, antialias: true, powerPreference: 'low-power' })
     if (!context?.getContextAttributes()) throw new Error('WebGL2 is unavailable')
     this.renderer = new THREE.WebGLRenderer({ canvas, context, alpha: true, antialias: true, powerPreference: 'low-power' })
     this.renderer.setClearColor(0x000000, 0)
     this.camera.position.set(HOLOGRAM_CAMERA.position.x, HOLOGRAM_CAMERA.position.y, HOLOGRAM_CAMERA.position.z)
-    this.scene.add(this.root)
-    this.root.add(this.core, this.rings, this.orbitals, this.debug)
-    this.buildHologram()
-    this.debug.visible = false
-
+    for (const id of OBJECT_IDS) this.createObject(id)
     this.frameLoop = new HologramFrameLoop(this.renderFrame, this.resize, onStatus)
     canvas.addEventListener('webglcontextlost', this.handleContextLost)
     canvas.addEventListener('webglcontextrestored', this.handleContextRestored)
@@ -54,14 +52,23 @@ export class PalmHologramRenderer {
   }
 
   setState(state: Readonly<HologramSemanticState>): void {
-    this.presence.setTarget(state.visible && state.transform ? state as HologramSemanticState : null, performance.now())
+    const now = performance.now()
+    const hasWorkspaceObject = state.workspace.objects.some((object) => object.visible && object.transform)
+    for (const object of state.workspace.objects) {
+      const fallback = !hasWorkspaceObject && object.id === state.selectedObjectId && state.visible && state.transform
+        ? { ...object, visible: true, opacity: state.opacity, transform: state.transform }
+        : null
+      this.objects.get(object.id)?.presence.setTarget(object.visible && object.transform ? object as SpatialObject : fallback, now)
+    }
   }
 
   setDebug(enabled: boolean): void {
     if (this.disposed) return
     this.debugEnabled = import.meta.env.DEV && enabled
-    if (this.debugEnabled && this.debug.children.length === 0) this.buildDebugGeometry()
-    this.debug.visible = this.debugEnabled && this.root.visible
+    for (const [id, object] of this.objects) {
+      if (this.debugEnabled && object.debug.children.length === 0) this.buildDebug(object, id)
+      object.debug.visible = this.debugEnabled && object.root.visible
+    }
   }
 
   dispose(): void {
@@ -74,17 +81,13 @@ export class PalmHologramRenderer {
     this.canvas.removeEventListener('webglcontextrestored', this.handleContextRestored)
     this.geometries.forEach((geometry) => geometry.dispose())
     this.materials.forEach((material) => material.dispose())
+    this.textures.forEach((texture) => texture.dispose())
+    this.objects.forEach((object) => object.presence.reset())
     this.renderer.dispose()
-    this.presence.reset()
   }
 
-  private readonly handleContextLost = (): void => {
-    this.frameLoop.contextLost()
-  }
-
-  private readonly handleContextRestored = (): void => {
-    this.frameLoop.contextRestored()
-  }
+  private readonly handleContextLost = (): void => this.frameLoop.contextLost()
+  private readonly handleContextRestored = (): void => this.frameLoop.contextRestored()
 
   private readonly resize = (): void => {
     if (this.disposed) return
@@ -98,53 +101,141 @@ export class PalmHologramRenderer {
 
   private readonly renderFrame = (nowMs: number): void => {
     if (this.disposed) return
-    const state = this.presence.sample(nowMs)
-    this.root.visible = state.visible && Boolean(state.pose)
-    if (!state.pose || !this.root.visible) {
-      if (this.renderedVisibleFrame) {
-        this.renderer.render(this.scene, this.camera)
-        this.renderedVisibleFrame = false
-      }
-      return
-    }
-
-    const semantic = state.pose
-    const transform = semantic.transform!
-    this.root.position.set(transform.position.x, transform.position.y, transform.position.z)
-    this.root.quaternion.set(
-      transform.quaternion.x,
-      transform.quaternion.y,
-      transform.quaternion.z,
-      transform.quaternion.w,
-    )
-    this.root.scale.setScalar(transform.scale * state.scaleMultiplier)
-    this.core.scale.setScalar(semantic.grabbed ? 0.9 : 1)
-    this.rings.scale.setScalar(semantic.grabbed ? 1.08 : semantic.hovered ? 1.035 : 1)
-    this.debug.visible = this.debugEnabled
-    this.setOpacity(state.opacity * semantic.opacity * (semantic.hovered ? 1.1 : 1))
-
+    let anyVisible = false
     const seconds = nowMs / 1000
-    this.core.rotation.set(seconds * 0.22, seconds * 0.34, seconds * 0.14)
-    this.rings.children.forEach((ring, index) => {
-      ring.rotation.z = seconds * (index % 2 === 0 ? 0.3 : -0.24) + index * 0.7
-    })
-    this.orbitals.rotation.z = seconds * 0.46
-    this.orbitals.rotation.x = Math.sin(seconds * 0.37) * 0.2
-    this.renderer.render(this.scene, this.camera)
-    this.renderedVisibleFrame = true
+    for (const [id, object] of this.objects) {
+      const presence = object.presence.sample(nowMs)
+      object.root.visible = presence.visible && Boolean(presence.pose?.transform)
+      if (!object.root.visible || !presence.pose?.transform) continue
+      anyVisible = true
+      const semantic = presence.pose
+      const transform = semantic.transform!
+      object.root.position.set(transform.position.x, transform.position.y, transform.position.z)
+      object.root.quaternion.set(transform.quaternion.x, transform.quaternion.y, transform.quaternion.z, transform.quaternion.w)
+      object.root.scale.setScalar(transform.scale * presence.scaleMultiplier)
+      object.debug.visible = this.debugEnabled
+      this.setOpacity(object, presence.opacity * semantic.opacity)
+      object.body.rotation.set(seconds * 0.22, seconds * (id === 'cube' ? -0.26 : 0.34), seconds * 0.14)
+      object.accents.rotation.z = seconds * (id === 'orb' ? -0.34 : 0.46)
+      object.accents.rotation.x = Math.sin(seconds * 0.37) * 0.16
+    }
+    if (anyVisible || this.renderedVisibleFrame) this.renderer.render(this.scene, this.camera)
+    this.renderedVisibleFrame = anyVisible
   }
 
-  private material(parameters: THREE.MeshBasicMaterialParameters, opacity: number): THREE.MeshBasicMaterial {
-    const material = new THREE.MeshBasicMaterial({
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      ...parameters,
-      opacity,
+  private createObject(id: SpatialObjectId): void {
+    const root = new THREE.Group()
+    const body = new THREE.Group()
+    const accents = new THREE.Group()
+    const debug = new THREE.Group()
+    const renderObject: RenderObject = {
+      root, body, accents, debug,
+      presence: new SpatialPresenceController<SpatialObject>(() => id),
+      materials: new Set(),
+    }
+    root.name = `workspace-${id}`
+    root.visible = false
+    debug.visible = false
+    root.add(body, accents, debug)
+    this.scene.add(root)
+    this.objects.set(id, renderObject)
+    if (id === 'core') this.buildCore(renderObject)
+    else if (id === 'cube') this.buildCube(renderObject)
+    else this.buildOrb(renderObject)
+  }
+
+  private buildCore(object: RenderObject): void {
+    const cyan = 0x70f6ff
+    const blue = 0x35aeea
+    const amber = 0xffc86b
+    object.body.add(this.mesh(new THREE.IcosahedronGeometry(0.48, 1), { color: cyan, wireframe: true }, 0.72, object))
+    object.body.add(this.mesh(new THREE.OctahedronGeometry(0.26, 0), { color: blue, wireframe: true }, 0.38, object))
+    object.body.add(this.mesh(new THREE.SphereGeometry(0.58, 12, 8), { color: blue, side: THREE.BackSide }, 0.065, object))
+    const ringGeometry = this.geometry(new THREE.TorusGeometry(0.67, 0.012, 4, 48))
+    ;[[0.18, 0.58, 0], [1.12, -0.32, 0.8], [-0.72, 0.22, 1.45]].forEach(([x, y, z], index) => {
+      const ring = this.mesh(ringGeometry, { color: index === 2 ? amber : cyan }, 0.44 - index * 0.06, object)
+      ring.rotation.set(x, y, z)
+      object.accents.add(ring)
     })
-    this.materials.add(material)
-    this.baseOpacity.set(material, opacity)
-    return material
+    const nodeGeometry = this.geometry(new THREE.SphereGeometry(0.035, 6, 4))
+    for (let index = 0; index < 5; index += 1) {
+      const pivot = new THREE.Group()
+      const node = this.mesh(nodeGeometry, { color: index % 2 ? amber : cyan }, 0.72, object)
+      node.position.x = 0.76 + (index % 2) * 0.08
+      pivot.rotation.set(index * 0.56, index * 1.21, index * 0.83)
+      pivot.add(node)
+      object.accents.add(pivot)
+    }
+  }
+
+  private buildCube(object: RenderObject): void {
+    object.body.add(this.mesh(new THREE.BoxGeometry(0.78, 0.78, 0.78), { color: 0x70f6ff, wireframe: true }, 0.72, object))
+    object.body.add(this.mesh(new THREE.OctahedronGeometry(0.22, 0), { color: 0xffc86b, wireframe: true }, 0.58, object))
+    const frame = this.mesh(new THREE.BoxGeometry(0.58, 0.58, 0.58), { color: 0x35aeea, wireframe: true }, 0.28, object)
+    frame.rotation.set(0.4, 0.55, 0.2)
+    object.accents.add(frame)
+  }
+
+  private buildOrb(object: RenderObject): void {
+    object.body.add(this.mesh(new THREE.IcosahedronGeometry(0.52, 1), { color: 0x35aeea, wireframe: true }, 0.68, object))
+    const ringGeometry = this.geometry(new THREE.TorusGeometry(0.66, 0.014, 4, 40))
+    const first = this.mesh(ringGeometry, { color: 0x70f6ff }, 0.48, object)
+    first.rotation.x = 0.72
+    const second = this.mesh(ringGeometry, { color: 0xffc86b }, 0.38, object)
+    second.rotation.set(-0.52, 0.4, 0.9)
+    object.accents.add(first, second)
+    const nodeGeometry = this.geometry(new THREE.SphereGeometry(0.045, 6, 4))
+    for (const x of [-0.74, 0.74]) {
+      const node = this.mesh(nodeGeometry, { color: 0xffc86b }, 0.78, object)
+      node.position.x = x
+      object.accents.add(node)
+    }
+  }
+
+  private buildDebug(object: RenderObject, id: SpatialObjectId): void {
+    const axes = new THREE.AxesHelper(0.45)
+    const axesMaterials = Array.isArray(axes.material) ? axes.material : [axes.material]
+    axesMaterials.forEach((material) => this.trackMaterial(material, 0.9, object))
+    this.geometries.add(axes.geometry)
+    object.debug.add(axes)
+    let labelTexture: THREE.CanvasTexture | null = null
+    if (typeof document !== 'undefined') {
+      const canvas = document.createElement('canvas')
+      canvas.width = 256
+      canvas.height = 64
+      const context = canvas.getContext('2d')
+      if (context) {
+        context.clearRect(0, 0, canvas.width, canvas.height)
+        context.fillStyle = '#d9fbff'
+        context.font = '700 32px ui-monospace, monospace'
+        context.textAlign = 'center'
+        context.textBaseline = 'middle'
+        context.fillText(id.toUpperCase(), canvas.width / 2, canvas.height / 2)
+        labelTexture = new THREE.CanvasTexture(canvas)
+        this.textures.add(labelTexture)
+      }
+    }
+    const label = new THREE.Sprite(this.trackMaterial(new THREE.SpriteMaterial({
+      color: 0xd9fbff,
+      depthWrite: false,
+      map: labelTexture,
+    }), 0.9, object))
+    label.name = `debug-label-${id.toUpperCase()}`
+    label.userData.label = id.toUpperCase()
+    label.position.set(0, 0.88, 0)
+    label.scale.set(0.42, 0.12, 1)
+    object.debug.add(label)
+  }
+
+  private mesh(
+    geometry: THREE.BufferGeometry,
+    parameters: THREE.MeshBasicMaterialParameters,
+    opacity: number,
+    object: RenderObject,
+  ): THREE.Mesh {
+    return new THREE.Mesh(this.geometry(geometry), this.trackMaterial(new THREE.MeshBasicMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, ...parameters, opacity,
+    }), opacity, object))
   }
 
   private geometry<T extends THREE.BufferGeometry>(geometry: T): T {
@@ -152,74 +243,20 @@ export class PalmHologramRenderer {
     return geometry
   }
 
-  private buildHologram(): void {
-    const cyan = 0x70f6ff
-    const blue = 0x35aeea
-    const amber = 0xffc86b
-    this.core.add(new THREE.Mesh(
-      this.geometry(new THREE.IcosahedronGeometry(0.48, 1)),
-      this.material({ color: cyan, wireframe: true }, 0.72),
-    ))
-    this.core.add(new THREE.Mesh(
-      this.geometry(new THREE.OctahedronGeometry(0.26, 0)),
-      this.material({ color: blue, wireframe: true }, 0.38),
-    ))
-    const glow = new THREE.Mesh(
-      this.geometry(new THREE.SphereGeometry(0.58, 12, 8)),
-      this.material({ color: blue, side: THREE.BackSide }, 0.065),
-    )
-    this.core.add(glow)
-
-    const ringGeometry = this.geometry(new THREE.TorusGeometry(0.67, 0.012, 4, 48))
-    ;[
-      [0.18, 0.58, 0],
-      [1.12, -0.32, 0.8],
-      [-0.72, 0.22, 1.45],
-    ].forEach(([x, y, z], index) => {
-      const ring = new THREE.Mesh(ringGeometry, this.material({ color: index === 2 ? amber : cyan }, 0.44 - index * 0.06))
-      ring.rotation.set(x, y, z)
-      this.rings.add(ring)
-    })
-
-    const orbitalGeometry = this.geometry(new THREE.SphereGeometry(0.035, 6, 4))
-    for (let index = 0; index < 5; index += 1) {
-      const pivot = new THREE.Group()
-      const orbital = new THREE.Mesh(orbitalGeometry, this.material({ color: index % 2 ? amber : cyan }, 0.72))
-      orbital.position.x = 0.76 + (index % 2) * 0.08
-      pivot.rotation.set(index * 0.56, index * 1.21, index * 0.83)
-      pivot.add(orbital)
-      this.orbitals.add(pivot)
-    }
+  private trackMaterial<T extends THREE.Material>(material: T, opacity: number, object: RenderObject): T {
+    material.transparent = true
+    this.materials.add(material)
+    object.materials.add(material)
+    this.baseOpacity.set(material, opacity)
+    return material
   }
 
-  private buildDebugGeometry(): void {
-    const line = (from: THREE.Vector3, to: THREE.Vector3, color: number): THREE.Line => {
-      const geometry = this.geometry(new THREE.BufferGeometry().setFromPoints([from, to]))
-      const material = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.9, depthWrite: false })
-      this.materials.add(material)
-      this.baseOpacity.set(material, 0.9)
-      return new THREE.Line(geometry, material)
-    }
-    this.debug.add(line(new THREE.Vector3(-0.72, 0, 0), new THREE.Vector3(0.72, 0, 0), 0xff5e8a))
-    this.debug.add(line(new THREE.Vector3(0, -0.56, 0), new THREE.Vector3(0, 0.7, 0), 0x8dff9b))
-    this.debug.add(line(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, 0.88), 0x66aaff))
-    const center = new THREE.Mesh(
-      this.geometry(new THREE.SphereGeometry(0.045, 6, 4)),
-      this.material({ color: 0xffffff }, 0.9),
-    )
-    this.debug.add(center)
-    const axes = new THREE.AxesHelper(0.45)
-    const axesMaterial = axes.material as THREE.Material
-    axesMaterial.transparent = true
-    this.materials.add(axesMaterial)
-    this.baseOpacity.set(axesMaterial, 0.9)
-    this.geometries.add(axes.geometry)
-    this.debug.add(axes)
-  }
-
-  private setOpacity(opacity: number): void {
-    for (const material of this.materials) {
+  private setOpacity(object: RenderObject, opacity: number): void {
+    for (const material of object.materials) {
       if ('opacity' in material) material.opacity = (this.baseOpacity.get(material) ?? 1) * opacity
     }
   }
 }
+
+/** Compatibility name retained for imports from Iterations 5–8. */
+export { SpatialWorkspaceRenderer as PalmHologramRenderer }

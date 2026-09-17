@@ -46,12 +46,22 @@ export class SpatialTargetRegistry {
     Object.assign(target, next)
   }
 
-  nearestPositiveHit(ray: SpatialRay, radius: 'enter' | 'exit' = 'enter'): SpatialTargetHit | null {
+  nearestPositiveHit(
+    ray: SpatialRay,
+    radius: 'enter' | 'exit' = 'enter',
+    preferredId: string | null = null,
+  ): SpatialTargetHit | null {
     let nearest: SpatialTargetHit | null = null
     for (const target of this.targets.values()) {
       if (!target.enabled) continue
       const hit = intersectRaySphere(ray, target.center, radius === 'enter' ? target.enterRadius : target.exitRadius)
-      if (hit && (!nearest || hit.distance < nearest.distance)) nearest = { ...hit, target }
+      if (!hit) continue
+      const tied = nearest && Math.abs(hit.distance - nearest.distance) <= 1e-9
+      if (!nearest || hit.distance < nearest.distance - 1e-9
+        || (tied && target.id === preferredId && nearest.target.id !== preferredId)
+        || (tied && target.id !== preferredId && nearest.target.id !== preferredId && target.id < nearest.target.id)) {
+        nearest = { ...hit, target }
+      }
     }
     return nearest
   }

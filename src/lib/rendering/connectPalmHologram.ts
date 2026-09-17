@@ -17,8 +17,8 @@ export type PalmHologramRendererFactory = (
 export type PalmHologramRendererLoader = () => Promise<PalmHologramRendererFactory>
 
 const loadRenderer: PalmHologramRendererLoader = async () => {
-  const { PalmHologramRenderer } = await import('./PalmHologramRenderer')
-  return (canvas, onStatus) => new PalmHologramRenderer(canvas, onStatus)
+  const { SpatialWorkspaceRenderer } = await import('./PalmHologramRenderer')
+  return (canvas, onStatus) => new SpatialWorkspaceRenderer(canvas, onStatus)
 }
 
 interface CanvasOwner {
@@ -41,7 +41,7 @@ export function connectPalmHologram(
   loader: PalmHologramRendererLoader = loadRenderer,
   onStatus: (status: PalmHologramStatus) => void = () => undefined,
 ): PalmHologramConnection {
-  const token = Symbol('palm-hologram-owner')
+  const token = Symbol('spatial-workspace-owner')
   let active = true
   let debug = initialDebug
   let latestState = channel.getSnapshot()
@@ -82,7 +82,7 @@ export function connectPalmHologram(
   }).catch((error: unknown) => {
     if (!ownsCanvas()) return
     publishStatus('failed')
-    console.warn('Palm hologram renderer is unavailable', error)
+    console.warn('Spatial workspace renderer is unavailable', error)
   })
 
   return {
