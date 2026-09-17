@@ -156,4 +156,27 @@ describe('connectPalmHologram', () => {
     connection.dispose()
     warn.mockRestore()
   })
+
+  it('forwards renderer context-loss and recovery states to the application', async () => {
+    const statuses: PalmHologramStatus[] = []
+    const pending = deferredLoader()
+    let publish!: (status: PalmHologramStatus) => void
+    const connection = connectPalmHologram(
+      {} as HTMLCanvasElement,
+      channel(),
+      false,
+      pending.loader,
+      (status) => statuses.push(status),
+    )
+    pending.resolve((_canvas, onStatus) => {
+      publish = onStatus
+      return renderer()
+    })
+    await Promise.resolve()
+    publish('ready')
+    publish('context-lost')
+    publish('ready')
+    expect(statuses).toEqual(['initializing', 'ready', 'context-lost', 'ready'])
+    connection.dispose()
+  })
 })

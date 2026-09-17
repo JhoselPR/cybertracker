@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as THREE from 'three'
-import { PalmHologramRenderer } from '../PalmHologramRenderer'
+import { objectFeedbackFor, PalmHologramRenderer } from '../PalmHologramRenderer'
 import { createInitialHologramState } from '../../spatial-interaction/SpatialInteractionEngine'
 
 const mocks = vi.hoisted(() => ({ render: vi.fn(), dispose: vi.fn() }))
@@ -37,7 +37,8 @@ function harness(dev: boolean) {
     getContext: () => ({ getContextAttributes: () => ({}) }),
     addEventListener: vi.fn(), removeEventListener: vi.fn(), clientWidth: 1000, clientHeight: 1000,
   } as unknown as HTMLCanvasElement
-  const renderer = new PalmHologramRenderer(canvas, vi.fn())
+  const onStatus = vi.fn()
+  const renderer = new PalmHologramRenderer(canvas, onStatus)
   const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 6)
   renderer.setState({ ...createInitialHologramState(), visible: true, opacity: 1,
     transform: { position: { x: 0, y: 0, z: 0 }, quaternion: { x: q.x, y: q.y, z: q.z, w: q.w }, scale: 1 },
@@ -51,10 +52,18 @@ function harness(dev: boolean) {
     scene.traverse((object) => { if (object instanceof THREE.AxesHelper) result.push(object) })
     return result
   }
-  return { renderer, render, axes, q, request, cancel }
+  return { renderer, render, axes, q, request, cancel, canvas, onStatus }
 }
 
 describe('PalmHologramRenderer debug axes without WebGL', () => {
+  it('maps workspace semantics to restrained object feedback states', () => {
+    const state = createInitialHologramState()
+    expect(objectFeedbackFor(state, 'core')).toBe('free')
+    expect(objectFeedbackFor({ ...state, hoveredObjectId: 'core' }, 'core')).toBe('hovered')
+    expect(objectFeedbackFor({ ...state, grabbedObjectId: 'core' }, 'core')).toBe('grabbed')
+    expect(objectFeedbackFor({ ...state, grabbedObjectId: 'core', interactionState: 'two-hand' }, 'core')).toBe('two-hand')
+  })
+
   it('creates axes lazily, follows only the semantic root, toggles without another RAF, and disposes once', () => {
     const h = harness(true)
     expect(h.axes(h.render())).toHaveLength(0)
@@ -92,6 +101,21 @@ describe('PalmHologramRenderer debug axes without WebGL', () => {
       expect(root.children[2].children).toHaveLength(0)
       expect(root.children[2].visible).toBe(false)
     }
+    h.renderer.dispose()
+  })
+
+  it('prevents default context loss, pauses its only RAF, and restores one RAF without forcing context loss', () => {
+    const h = harness(true)
+    const listeners = h.canvas.addEventListener as ReturnType<typeof vi.fn>
+    const lost = listeners.mock.calls.find(([name]) => name === 'webglcontextlost')?.[1] as EventListener
+    const restored = listeners.mock.calls.find(([name]) => name === 'webglcontextrestored')?.[1] as EventListener
+    const event = { preventDefault: vi.fn() } as unknown as Event
+    lost(event)
+    expect(event.preventDefault).toHaveBeenCalledOnce()
+    expect(h.cancel).toHaveBeenCalledOnce()
+    restored(new Event('webglcontextrestored'))
+    expect(h.request).toHaveBeenCalledTimes(2)
+    expect(h.onStatus.mock.calls.map(([status]) => status)).toEqual(['ready', 'context-lost', 'ready'])
     h.renderer.dispose()
   })
 })

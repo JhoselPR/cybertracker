@@ -1,70 +1,145 @@
 # Cybertracker
 
-A fullscreen browser hand-tracking prototype built with React, TypeScript, Vite, Tailwind CSS, and MediaPipe Tasks Vision.
+Cybertracker 1.0 is an experimental browser spatial-interaction workspace controlled with hand gestures from a standard RGB webcam.
 
-## Setup
+It estimates **relative visual depth**, not metric depth, and it does not perform true 3D hand tracking. The experience maps 2D landmarks, apparent palm scale, and palm orientation into a stable camera-aligned workspace.
+
+## Quick start
 
 ```bash
-npm install
+npm ci
 npm run dev
 ```
 
-Open the local HTTPS/localhost URL in a modern browser and grant camera access.
+Open the localhost URL in a modern browser, grant camera access, and keep your hand clearly visible. Camera APIs require a secure context: use `localhost` during local development, or HTTPS/a secure tunnel when testing from another device.
 
-## Scripts
+## Official 30–60 second demo
 
-- `npm run dev` — start Vite development mode.
-- `npm run lint` — run ESLint.
-- `npm run typecheck` — validate TypeScript without emitting files.
-- `npm test` — run the deterministic Vitest unit suite once.
-- `npm run build` — create a production build.
-- `npm run preview` — serve the production build locally.
+1. Dismiss the introduction and allow camera access.
+2. Show an open palm to materialize **CORE**.
+3. Point at CORE, pinch to grab it, then move your hand laterally.
+4. Move the pinching hand toward and away from the camera to change relative depth.
+5. Rotate the same hand while pinching to rotate CORE; release to place it.
+6. Select **CUBE**, show an open palm, grab it, then add a second pinch and change the distance between both pinches to resize it.
+7. Select **ORB** to demonstrate independent object transforms, then use **HIDE** and **RESET**.
+
+## What it includes
+
+- MediaPipe tracking for up to two hands with stable track identities.
+- Static open-palm, fist, point, pinch, and victory classification.
+- A filtered virtual pointer with pinch, drag, hover, and tracking-loss lifecycle handling.
+- Palm materialization, spatial targeting, grab/release/re-grab, relative depth, quaternion rotation, and two-hand uniform scaling.
+- Independent **CORE**, **CUBE**, and **ORB** objects in one workspace.
+- Keyboard, mouse, touch, and hand-operated HUD controls for CORE, CUBE, ORB, HIDE, and RESET.
+- One Three.js scene, one WebGL renderer, and one renderer animation loop.
+- Development-only diagnostics, landmark canvas, and depth-trace copying.
 
 ## Architecture
 
-The camera-to-interface flow is deliberately separated:
+The runtime follows one explicit data path:
 
-1. `lib/vision` owns MediaPipe initialization and converts SDK results into application tracking types.
-2. `lib/gestures` is a framework- and browser-independent pipeline: geometry, finger-state extraction, raw static classification, temporal stabilization, and the public `GestureEngine` orchestrator.
-3. `lib/coordinates` owns the pure source-to-viewport `object-fit: cover` projection shared by interaction and rendering.
-4. `lib/interaction` is a framework-independent pointer, primary-hand, filtering, state, drag, and lifecycle-event pipeline. It consumes only application-owned enriched tracking types.
-5. `hooks/useHandTracking.ts` owns camera lifecycle, the animation-frame inference loop, one gesture and interaction engine per lifecycle, synchronous output routing, throttled diagnostics, and teardown.
-6. `lib/rendering` draws landmarks, stable labels, and the current interaction snapshot imperatively. It contains no gesture or interaction rules.
-7. `components` render low-frequency status and diagnostics UI.
+```text
+Camera → Hand Tracking → Gesture Engine → Interaction Engine
+       → Spatial Hand Pose → Spatial Interaction Engine
+       → Workspace State → DOM HUD / Three.js
+```
 
-Tracking data retains raw, unmirrored MediaPipe coordinates. The front-camera video is mirrored with CSS; the shared cover projection mirrors X exactly once for both interaction and Canvas output.
+| Layer | Responsibility |
+| --- | --- |
+| Camera lifecycle | Requests the front camera, owns one stream, handles interruption, and performs idempotent teardown/retry. |
+| Hand Tracking | Converts MediaPipe output into application-owned, unmirrored landmarks. |
+| Gesture Engine | Classifies static gestures and stabilizes gesture/track identity over time. |
+| Interaction Engine | Selects the primary hand and publishes filtered pointer, pinch, drag, and loss events. |
+| Spatial Hand Pose | Projects palm geometry through the shared cover transform and derives camera-aligned position/orientation evidence. |
+| Spatial Interaction Engine | Owns hover, capture, relative depth, rotation, two-hand scale, and object-level transitions. |
+| Workspace State | Stores CORE/CUBE/ORB visibility, mode, transform, selection, hover, and capture independently. |
+| DOM HUD / Three.js | Consumes semantic state. The HUD handles controls; the renderer imperatively paints procedural objects without owning interaction rules. |
 
-### Gesture engine
+Raw MediaPipe coordinates remain unmirrored. The front-camera video is mirrored in CSS, while the shared cover projection mirrors X exactly once for pointer, diagnostics, and spatial mapping. Viewport or orientation changes rebase the interaction filters so resize does not become synthetic motion.
 
-`GestureEngine.processFrame(frame, { aspectRatio })` returns an `EnrichedTrackingFrame`. Each hand retains the neutral tracking fields and adds a persistent `trackId`, a raw classification with continuous per-class scores and five finger states, and a stabilized result. Gesture positions are the thumb/index midpoint for pinch, the index tip for point and victory, and the palm center otherwise; coordinates remain raw and unmirrored.
+## Interaction model
 
-Geometry corrects normalized X values by the source width/height aspect ratio before measuring distances and angles. Palm scale is the mean of wrist-to-middle-MCP length and index-to-pinky palm width. Non-thumb fingers combine PIP/DIP straightness with palm-relative reach. The thumb separately combines MCP/IP straightness, spread from the index MCP, and palm-relative reach.
+### Pointer and capture
 
-Central thresholds live in `lib/gestures/config.ts`. Pinch falls from full evidence at 0.20 palm scales to zero at 0.50 and wins above 0.72. Open palm, fist, point, and victory combine the weakest required condition (55%) with their average (45%) and accept at 0.70–0.72. Victory additionally requires index/middle separation that rises from 0.30 to 0.72 palm scales. These conservative thresholds intentionally prefer `unknown` over weak matches.
+Pointing drives the virtual cursor. A stable pinch starts capture only after spatial hit testing. The captured object remains sticky through the existing brief tracking-loss grace period; confirmed loss releases only that object and leaves the rest of the workspace unchanged.
 
-Temporal stabilization associates hands by palm/wrist geometry with handedness as a soft cost only. Initial promotion requires 120 ms, gesture transitions 170 ms, unknown is tolerated for 180 ms, and unseen tracks expire after 650 ms. Confidence is averaged during promotion and smoothed afterward. `reset()`/`dispose()` clear all history.
+### Relative spatial depth
 
-### Interaction engine
+Cybertracker uses apparent palm size as relative evidence:
 
-`new InteractionEngine(options?)` exposes `processFrame(enrichedFrame, context)`, `reset()`, and `dispose()`. The context is numeric and framework-independent: source width/height, viewport width/height, and `mirrorX`. Its output is an `InteractionFrame` containing the timestamp, primary track and handedness, normalized virtual pointer, state, optional drag snapshot, and discriminated events.
+```text
+apparent palm scale → scale ratio → temporal smoothing
+→ relative depth = ln(filtered scale ratio) → bounded world Z
+```
 
-The live index tip (landmark 8) is always the pointer anchor. It is projected from normalized source space through a centered cover transform where `scale = max(viewportWidth/sourceWidth, viewportHeight/sourceHeight)`. Mirroring occurs before source scaling. Projection intentionally remains unclamped because a cover crop can place coordinates outside the viewport; the Interaction Engine filters those projected values and publishes clamped `[0, 1]` coordinates. Rendering multiplies the same projected normalized coordinates by Canvas CSS width and height. All dimensions must be finite and positive.
+At grab start, palm scale becomes the baseline. A larger apparent palm produces a ratio above `1`; a smaller palm produces a ratio below `1`. Natural-log mapping makes reciprocal ratios symmetric. The requested camera distance is bounded and world-Z velocity is capped before the transform is applied. This is perceptual relative depth—not centimeters, scene reconstruction, stereo depth, or occlusion-aware tracking.
 
-Pointer X and Y use independent One Euro filters with `minCutoff = 1.2 Hz`, `beta = 0.35`, and `derivativeCutoff = 1.0 Hz`. Each advancing timestamp supplies the real `dt`; derivative filtering adjusts the value cutoff so jitter remains damped while fast motion gains responsiveness. Published velocity is computed after filtering and clamping, in normalized viewport units per second. The first sample and a geometry rebase have zero velocity. Equal timestamps are ignored without lifecycle movement, while decreasing or non-finite timestamps throw `RangeError`.
+### Relative quaternion rotation
 
-Stable gesture intent maps `point` to `pointing`, `pinch` to `pinching`, and every other gesture to `idle`; no second dwell layer is added. Pinch starts once. Sustained pinch emits at most one `pinchmove` per advancing frame. At `0.045` normalized displacement from the filtered pinch origin, the same frame emits `pinchmove` then `dragstart` and enters `dragging`; later frames emit `dragmove`. Release from pinch emits `pinchend`. Release from drag emits `dragend` then `pinchend`. When position changes while the previous or resulting state is active, `pointermove` is first in that frame's event list. Drag snapshots include frame delta, total delta, straight-line distance, cumulative path length, and duration.
+Rotation is captured relative to the hand and object orientation at grab start:
 
-Primary acquisition ranks valid point/pinch hands first, then stable confidence descending and track ID ascending. If no hand has interactive intent, the same confidence/ID ranking selects a valid index-tip fallback for the visual pointer. Handedness is never a preference. Selection remains sticky while visible and throughout a `180 ms` tracking-loss grace period, preventing another hand from stealing control. During grace the pointer and interaction state are preserved, but the pointer is marked stale and untracked and no events fire. Same-track recovery continues without duplicate starts. After grace, active drag/pinch end with `tracking_lost`; the primary is released, and a replacement may be acquired on the next frame so old end events cannot interleave with new starts.
+```text
+q_delta  = q_hand × inverse(q_hand_initial)
+q_target = q_delta × q_object_initial
+```
 
-Source, viewport, orientation, or mirror changes reset the pointer filters and rebase the pointer and drag origin on that frame. State is retained, velocity is zero, and movement events are suppressed, preventing resize from appearing as user motion.
+The current object quaternion follows `q_target` with shortest-path spherical interpolation, a dead zone, and an angular-velocity limit. Translation and depth can continue when orientation evidence is temporarily invalid.
 
-The complete `InteractionFrame` is passed synchronously to Canvas on every inference frame. React receives only the latest snapshot at the existing 250 ms diagnostics throttle; that snapshot is intentionally not an authoritative event stream.
+### Two-hand scale
+
+A second newly acquired pinch near the captured object creates a scale baseline:
+
+```text
+ratio        = current pinch-anchor distance / initial pinch-anchor distance
+target scale = clamp(initial object scale × ratio)
+```
+
+Scale is exponentially smoothed. Position and rotation remain fixed while two-hand scaling owns the transform. Releasing the second pinch rebases one-hand position, depth, and rotation without a snap.
+
+### Independent workspace objects
+
+CORE, CUBE, and ORB are stable singletons with independent transforms and visibility. Selecting an object queues it for open-palm materialization. HIDE affects only the selected object. RESET clears capture, hover, depth, rotation, secondary-hand state, and all transforms, then queues only CORE.
+
+## Technical challenges
+
+- Keeping camera cover projection, mirrored video, Canvas diagnostics, pointer hit testing, and Three.js coordinates aligned.
+- Preserving one authoritative transform owner across palm anchoring, free placement, one-hand capture, and two-hand scale.
+- Stabilizing useful intent without hiding tracking loss or generating duplicate lifecycle events.
+- Surviving React StrictMode probes, camera interruption, asynchronous Three.js loading, and WebGL context loss without duplicate renderers or loops.
+- Updating high-frequency rendering imperatively while restricting React state to operational and low-frequency UI transitions.
+
+## Stack
+
+- React 19.3.0 and React DOM 19.3.0
+- TypeScript 6.0.3
+- Vite 8.3.0
+- Tailwind CSS 4.3.3
+- MediaPipe Tasks Vision 1.0.1
+- Three.js r186
+- Vitest 4.1.6
+- ESLint 10.10.0
+
+## Commands
+
+| Command | Purpose |
+| --- | --- |
+| `npm ci` | Install the exact locked dependencies. |
+| `npm run dev` | Start the Vite development server. |
+| `npm run lint` | Run ESLint. |
+| `npm run typecheck` | Validate TypeScript without emitting application files. |
+| `npm test` | Run the deterministic Vitest suite once. |
+| `npm run build` | Type-check and create the production build. |
+| `npm run preview` | Serve the production build locally. |
 
 ## Limitations
 
-- The MediaPipe WASM runtime and official Hand Landmarker model are fetched from external Google/jsDelivr URLs on first load. The tracker cannot initialize offline until those resources have been cached by the browser.
-- Camera APIs require a secure context (`https://` or `localhost`) and user permission.
-- Inference speed and thermal behavior vary by device and browser.
-- Static recognition is heuristic and most ambiguous around partially curled fingers, side-on hands, foreshortening, and point versus victory when the middle finger is occluded.
-- Cover projection and interaction are unit-tested without MediaPipe or the DOM, but camera quality and physical-device behavior still vary by hardware.
-- This iteration intentionally has no real HUD or controls, swipe, inertia, dwell selection, double pinch, audio, haptics, Three.js/WebGL, particles, additional ML, or backend.
+- A standard RGB webcam cannot provide metric depth, true 3D hand position, hand/object occlusion, or environment understanding.
+- Camera access requires permission and a secure context (`localhost` or HTTPS). Remote mobile testing usually needs HTTPS or a secure tunnel.
+- MediaPipe WASM and the hand-landmarker model are fetched from external URLs on first load; uncached offline startup is unavailable.
+- Lighting, motion blur, hand overlap, camera field of view, browser GPU support, and device thermals affect tracking quality and frame rate.
+- Static gesture heuristics remain most ambiguous for side-on, occluded, or partially curled fingers.
+- The lazy Three.js renderer chunk exceeds Vite's default 500 kB raw warning threshold. It remains intentionally isolated from the startup bundle.
+
+## Future work
+
+Possible future work—not shipped in 1.0—includes deeper accessibility validation, broader device/browser profiling, offline model delivery, and research into depth-capable hardware. Physics, persistence, multiplayer, backends, and additional ML are not part of the current product.

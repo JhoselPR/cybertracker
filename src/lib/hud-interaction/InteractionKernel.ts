@@ -69,6 +69,7 @@ export class InteractionKernel {
       width: typeof window === 'undefined' ? 1 : window.innerWidth,
       height: typeof window === 'undefined' ? 1 : window.innerHeight,
     }),
+    private readonly allowDebug = import.meta.env.DEV,
   ) {
     this.snapshot = initialSnapshot
     this.registry = new TargetRegistry((mutation) => this.handleRegistryMutation(mutation))
@@ -117,6 +118,7 @@ export class InteractionKernel {
   }
 
   toggleDebug(): void {
+    if (!this.allowDebug) return
     this.commit({ debug: !this.snapshot.debug })
   }
 

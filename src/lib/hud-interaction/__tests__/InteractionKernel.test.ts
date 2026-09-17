@@ -30,6 +30,14 @@ function harness() {
 }
 
 describe('InteractionKernel hit testing and selection', () => {
+  it('defensively rejects debug activation when production diagnostics are disabled', () => {
+    const initial = createInitialSnapshot(false)
+    const bridge = new InteractionBridge(initial)
+    const kernel = new InteractionKernel(initial, (next) => bridge.setSnapshot(next), () => viewport, false)
+    kernel.toggleDebug()
+    expect(bridge.getSnapshot().debug).toBe(false)
+  })
+
   it('enters once, remains without repetition, and leaves once', () => {
     const { bridge, kernel, publish } = harness()
     kernel.registerTarget({ id: 'a', kind: 'button', zRank: 1, enabled: true, getBounds: bounds(100, 100, 300, 300) })

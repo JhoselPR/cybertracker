@@ -8,7 +8,6 @@ export const HOLOGRAM_CAMERA = Object.freeze({
 })
 
 export const SPATIAL_INTERACTION_POLICY = Object.freeze({
-  targetRadiusScale: 0.82,
   targetExitRadiusScale: 1.15,
   minimumTargetRadius: 0.12,
   minimumCameraDistance: 0.45,

@@ -16,6 +16,7 @@ interface HudButtonProps {
   onActivate: () => void
   className?: string
   children?: ReactNode
+  ariaPressed?: boolean
 }
 
 export function HudButton({
@@ -32,6 +33,7 @@ export function HudButton({
   onActivate,
   className = '',
   children,
+  ariaPressed,
 }: HudButtonProps) {
   const nodeRef = useRef<HTMLButtonElement | null>(null)
   const activateRef = useRef(onActivate)
@@ -69,6 +71,7 @@ export function HudButton({
       data-dragging={dragging || undefined}
       disabled={disabled}
       aria-label={label}
+      aria-pressed={ariaPressed}
       onClick={handleClick}
     >
       {children ?? <span>{label}</span>}

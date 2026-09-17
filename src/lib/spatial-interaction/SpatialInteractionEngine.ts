@@ -343,7 +343,8 @@ export class SpatialInteractionEngine {
       grabbed,
       visible: Boolean(activeObject?.visible && transform),
       opacity: activeObject?.visible ? activeObject.opacity : 0,
-      cursorState: grabbed ? 'spatial-grabbed' : hovered ? 'spatial-hover' : 'normal',
+      cursorState: grabbed && this.capture?.twoHandStartedAtMs !== null
+        ? 'two-hand' : grabbed ? 'spatial-grabbed' : hovered ? 'spatial-hover' : 'normal',
       events,
       workspace,
       hoveredObjectId: workspace.hoveredObjectId,

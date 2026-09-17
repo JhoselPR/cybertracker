@@ -6,7 +6,7 @@ import type { SpatialObjectId, SpatialWorkspaceSnapshot } from './spatialWorkspa
 
 export type HologramOwnershipMode = 'palm-anchored' | 'grabbed' | 'free'
 export type SpatialInteractionState = 'idle' | 'hovering' | 'grabbed' | 'two-hand'
-export type SpatialCursorState = 'normal' | 'spatial-hover' | 'spatial-grabbed'
+export type SpatialCursorState = 'normal' | 'spatial-hover' | 'spatial-grabbed' | 'two-hand'
 
 export interface SpatialRay {
   origin: SpatialVector3

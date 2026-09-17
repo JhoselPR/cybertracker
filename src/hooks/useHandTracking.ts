@@ -3,10 +3,12 @@ import type { InteractionRuntime } from '../lib/interaction-bridge'
 import { GestureEngine } from '../lib/gestures'
 import { InteractionEngine } from '../lib/interaction'
 import { clearTrackingCanvas, drawTrackingFrame } from '../lib/rendering/drawHands'
+import { HandPresenceMonitor } from '../lib/operational/HandPresenceMonitor'
+import { classifyCameraStartError } from '../lib/operational/trackerStatus'
 import type { SpatialInteractionRuntime } from '../lib/spatial-interaction'
 import { createHandTracker, type HandTracker } from '../lib/vision/handTracker'
-import type { TrackerStatus, TrackingDebugSnapshot } from '../types/tracking'
-import { getErrorMessage, isCameraPermissionError } from '../utils/errors'
+import { watchMediaStreamEnd } from '../lib/vision/watchMediaStream'
+import type { HandPresenceStatus, TrackerStatus, TrackingDebugSnapshot } from '../types/tracking'
 
 const DEBUG_UPDATE_INTERVAL_MS = 250
 const FPS_SAMPLE_INTERVAL_MS = 500
@@ -22,17 +24,17 @@ export function useHandTracking(
 ) {
   const [attempt, setAttempt] = useState(0)
   const [status, setStatus] = useState<TrackerStatus>({
-    kind: 'loading',
-    message: 'Requesting camera access…',
+    kind: 'requesting-camera',
   })
   const [debug, setDebug] = useState<TrackingDebugSnapshot>(EMPTY_DEBUG)
+  const [handPresence, setHandPresence] = useState<HandPresenceStatus>('detected')
 
   const retry = useCallback(() => setAttempt((value) => value + 1), [])
 
   useEffect(() => {
     const video = videoRef.current
     const canvas = canvasRef.current
-    if (!video || !canvas) return
+    if (!video) return
 
     let cancelled = false
     let stream: MediaStream | null = null
@@ -47,11 +49,15 @@ export function useHandTracking(
     let inferenceCount = 0
     let fps = 0
     let canvasHasDiagnostics = false
+    let detachStreamEnd: () => void = () => undefined
+    let startupPhase: 'camera' | 'tracker' = 'camera'
+    const handPresenceMonitor = new HandPresenceMonitor()
 
     runtime.reset()
     spatialRuntime.reset()
-    setStatus({ kind: 'loading', message: 'Requesting camera access…' })
+    setStatus({ kind: 'requesting-camera' })
     setDebug(EMPTY_DEBUG)
+    setHandPresence('detected')
 
     const stop = () => {
       if (stopped) return
@@ -66,6 +72,9 @@ export function useHandTracking(
       const activeTracker = tracker
       stream = null
       tracker = null
+      detachStreamEnd()
+      detachStreamEnd = () => undefined
+      handPresenceMonitor.reset()
       gestureEngine.dispose()
       interactionEngine.dispose()
       runtime.reset()
@@ -86,10 +95,12 @@ export function useHandTracking(
         // MediaPipe teardown is best-effort; the remaining cleanup must still run.
       }
 
-      try {
-        clearTrackingCanvas(canvas)
-      } catch {
-        // A lost canvas context must not prevent the lifecycle from stopping.
+      if (canvas) {
+        try {
+          clearTrackingCanvas(canvas)
+        } catch {
+          // A lost canvas context must not prevent the lifecycle from stopping.
+        }
       }
     }
 
@@ -108,12 +119,18 @@ export function useHandTracking(
           return
         }
         stream = acquiredStream
+        detachStreamEnd = watchMediaStreamEnd(acquiredStream, () => {
+          if (cancelled || stopped) return
+          stop()
+          setStatus({ kind: 'camera-stopped' })
+        })
 
         video.srcObject = stream
         await video.play()
         if (cancelled) return stop()
 
-        setStatus({ kind: 'loading', message: 'Loading hand tracking model…' })
+        startupPhase = 'tracker'
+        setStatus({ kind: 'loading-tracker' })
         const createdTracker = await createHandTracker()
         if (cancelled) {
           createdTracker.close()
@@ -133,11 +150,13 @@ export function useHandTracking(
               const enrichedFrame = gestureEngine.processFrame(frame, {
                 aspectRatio: video.videoWidth / video.videoHeight,
               })
+              const presenceTransition = handPresenceMonitor.update(enrichedFrame.hands.length > 0, now)
+              if (presenceTransition) setHandPresence(presenceTransition)
               const projectionContext = {
                 sourceWidth: video.videoWidth,
                 sourceHeight: video.videoHeight,
-                viewportWidth: canvas.clientWidth,
-                viewportHeight: canvas.clientHeight,
+                viewportWidth: (canvas ?? video).clientWidth,
+                viewportHeight: (canvas ?? video).clientHeight,
                 mirrorX: true,
               }
               const interactionFrame = interactionEngine.processFrame(enrichedFrame, projectionContext)
@@ -149,15 +168,15 @@ export function useHandTracking(
               const spatialInteraction = spatialRuntime.engine.processFrame({
                 interactionFrame,
                 ...spatialInputs,
-                viewport: { width: canvas.clientWidth, height: canvas.clientHeight },
+                viewport: { width: (canvas ?? video).clientWidth, height: (canvas ?? video).clientHeight },
                 debugEnabled: debugEnabledRef.current,
               })
               spatialRuntime.channel.publish(spatialInteraction)
               runtime.bridge.publishInteractionFrame(interactionFrame)
-              if (debugEnabledRef.current) {
+              if (import.meta.env.DEV && debugEnabledRef.current && canvas) {
                 drawTrackingFrame(canvas, video, enrichedFrame, interactionFrame)
                 canvasHasDiagnostics = true
-              } else if (canvasHasDiagnostics) {
+              } else if (canvasHasDiagnostics && canvas) {
                 clearTrackingCanvas(canvas)
                 canvasHasDiagnostics = false
                 setDebug(EMPTY_DEBUG)
@@ -182,10 +201,8 @@ export function useHandTracking(
           } catch (error) {
             stop()
             if (cancelled) return
-            setStatus({
-              kind: 'error',
-              message: `Hand tracking stopped after a runtime error. Retry to restart the camera and tracker. Details: ${getErrorMessage(error)}`,
-            })
+            if (import.meta.env.DEV) console.error('Hand tracking runtime stopped', error)
+            setStatus({ kind: 'tracking-error' })
           }
         }
 
@@ -193,18 +210,8 @@ export function useHandTracking(
       } catch (error) {
         if (cancelled) return
         stop()
-
-        if (isCameraPermissionError(error)) {
-          setStatus({
-            kind: 'permission-denied',
-            message: 'Camera access was denied. Allow camera access in your browser, then retry.',
-          })
-        } else {
-          setStatus({
-            kind: 'error',
-            message: `Cybertracker could not start: ${getErrorMessage(error)}`,
-          })
-        }
+        if (import.meta.env.DEV) console.error(`Cybertracker ${startupPhase} startup failed`, error)
+        setStatus(startupPhase === 'camera' ? classifyCameraStartError(error) : { kind: 'tracking-error' })
       }
     }
 
@@ -216,5 +223,5 @@ export function useHandTracking(
     }
   }, [attempt, canvasRef, debugEnabledRef, runtime, spatialRuntime, videoRef])
 
-  return { status, debug, retry }
+  return { status, debug, handPresence, retry }
 }

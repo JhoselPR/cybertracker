@@ -27,7 +27,12 @@ export interface TrackingDebugSnapshot {
 }
 
 export type TrackerStatus =
-  | { kind: 'loading'; message: string }
+  | { kind: 'requesting-camera' }
+  | { kind: 'loading-tracker' }
   | { kind: 'ready' }
-  | { kind: 'permission-denied'; message: string }
-  | { kind: 'error'; message: string }
+  | { kind: 'permission-denied' }
+  | { kind: 'camera-unavailable' }
+  | { kind: 'camera-stopped' }
+  | { kind: 'tracking-error' }
+
+export type HandPresenceStatus = 'detected' | 'lost'

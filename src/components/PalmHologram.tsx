@@ -10,9 +10,10 @@ interface PalmHologramProps {
   channel: HologramStateChannel
   debug: boolean
   enabled: boolean
+  onStatus?: (status: PalmHologramStatus) => void
 }
 
-export function PalmHologram({ channel, debug, enabled }: PalmHologramProps) {
+export function PalmHologram({ channel, debug, enabled, onStatus }: PalmHologramProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const connectionRef = useRef<PalmHologramConnection | null>(null)
   const [rendererStatus, setRendererStatus] = useState<PalmHologramStatus>('initializing')
@@ -20,13 +21,17 @@ export function PalmHologram({ channel, debug, enabled }: PalmHologramProps) {
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas || !enabled) return
-    const connection = connectPalmHologram(canvas, channel, false, undefined, setRendererStatus)
+    setRendererStatus('initializing')
+    const connection = connectPalmHologram(canvas, channel, false, undefined, (status) => {
+      setRendererStatus(status)
+      onStatus?.(status)
+    })
     connectionRef.current = connection
     return () => {
       connection.dispose()
       if (connectionRef.current === connection) connectionRef.current = null
     }
-  }, [channel, enabled])
+  }, [channel, enabled, onStatus])
 
   useEffect(() => {
     connectionRef.current?.setDebug(debug)

@@ -13,9 +13,27 @@ interface RenderObject {
   debug: THREE.Group
   presence: SpatialPresenceController<SpatialObject>
   materials: Set<THREE.Material>
+  feedback: ObjectFeedback
 }
 
 const OBJECT_IDS: readonly SpatialObjectId[] = ['core', 'cube', 'orb']
+export type ObjectFeedback = 'free' | 'palm-anchored' | 'hovered' | 'grabbed' | 'two-hand'
+
+export function objectFeedbackFor(state: Readonly<HologramSemanticState>, id: SpatialObjectId): ObjectFeedback {
+  if (state.grabbedObjectId === id && state.interactionState === 'two-hand') return 'two-hand'
+  if (state.grabbedObjectId === id) return 'grabbed'
+  if (state.hoveredObjectId === id) return 'hovered'
+  return state.workspace.objects.find((object) => object.id === id)?.mode === 'palm-anchored'
+    ? 'palm-anchored' : 'free'
+}
+
+const FEEDBACK_STYLE: Record<ObjectFeedback, { opacity: number; color: THREE.Color | null; mix: number }> = {
+  free: { opacity: 0.72, color: null, mix: 0 },
+  'palm-anchored': { opacity: 0.86, color: new THREE.Color(0x70f6ff), mix: 0.08 },
+  hovered: { opacity: 1, color: new THREE.Color(0xffc86b), mix: 0.34 },
+  grabbed: { opacity: 1, color: new THREE.Color(0xff7ac8), mix: 0.3 },
+  'two-hand': { opacity: 1, color: new THREE.Color(0xffffff), mix: 0.38 },
+}
 
 export class SpatialWorkspaceRenderer {
   private readonly renderer: THREE.WebGLRenderer
@@ -28,6 +46,7 @@ export class SpatialWorkspaceRenderer {
   private readonly materials = new Set<THREE.Material>()
   private readonly textures = new Set<THREE.Texture>()
   private readonly baseOpacity = new Map<THREE.Material, number>()
+  private readonly baseColor = new Map<THREE.Material, THREE.Color>()
   private readonly resizeObserver: ResizeObserver | null
   private readonly frameLoop: HologramFrameLoop
   private disposed = false
@@ -55,10 +74,12 @@ export class SpatialWorkspaceRenderer {
     const now = performance.now()
     const hasWorkspaceObject = state.workspace.objects.some((object) => object.visible && object.transform)
     for (const object of state.workspace.objects) {
+      const renderObject = this.objects.get(object.id)
+      if (renderObject) renderObject.feedback = objectFeedbackFor(state, object.id)
       const fallback = !hasWorkspaceObject && object.id === state.selectedObjectId && state.visible && state.transform
         ? { ...object, visible: true, opacity: state.opacity, transform: state.transform }
         : null
-      this.objects.get(object.id)?.presence.setTarget(object.visible && object.transform ? object as SpatialObject : fallback, now)
+      renderObject?.presence.setTarget(object.visible && object.transform ? object as SpatialObject : fallback, now)
     }
   }
 
@@ -86,7 +107,10 @@ export class SpatialWorkspaceRenderer {
     this.renderer.dispose()
   }
 
-  private readonly handleContextLost = (): void => this.frameLoop.contextLost()
+  private readonly handleContextLost = (event: Event): void => {
+    event.preventDefault()
+    this.frameLoop.contextLost()
+  }
   private readonly handleContextRestored = (): void => this.frameLoop.contextRestored()
 
   private readonly resize = (): void => {
@@ -114,7 +138,7 @@ export class SpatialWorkspaceRenderer {
       object.root.quaternion.set(transform.quaternion.x, transform.quaternion.y, transform.quaternion.z, transform.quaternion.w)
       object.root.scale.setScalar(transform.scale * presence.scaleMultiplier)
       object.debug.visible = this.debugEnabled
-      this.setOpacity(object, presence.opacity * semantic.opacity)
+      this.applyFeedback(object, presence.opacity * semantic.opacity)
       object.body.rotation.set(seconds * 0.22, seconds * (id === 'cube' ? -0.26 : 0.34), seconds * 0.14)
       object.accents.rotation.z = seconds * (id === 'orb' ? -0.34 : 0.46)
       object.accents.rotation.x = Math.sin(seconds * 0.37) * 0.16
@@ -132,6 +156,7 @@ export class SpatialWorkspaceRenderer {
       root, body, accents, debug,
       presence: new SpatialPresenceController<SpatialObject>(() => id),
       materials: new Set(),
+      feedback: 'free',
     }
     root.name = `workspace-${id}`
     root.visible = false
@@ -248,12 +273,19 @@ export class SpatialWorkspaceRenderer {
     this.materials.add(material)
     object.materials.add(material)
     this.baseOpacity.set(material, opacity)
+    if ('color' in material && material.color instanceof THREE.Color) this.baseColor.set(material, material.color.clone())
     return material
   }
 
-  private setOpacity(object: RenderObject, opacity: number): void {
+  private applyFeedback(object: RenderObject, opacity: number): void {
+    const style = FEEDBACK_STYLE[object.feedback]
     for (const material of object.materials) {
-      if ('opacity' in material) material.opacity = (this.baseOpacity.get(material) ?? 1) * opacity
+      if ('opacity' in material) material.opacity = (this.baseOpacity.get(material) ?? 1) * opacity * style.opacity
+      const base = this.baseColor.get(material)
+      if (base && 'color' in material && material.color instanceof THREE.Color) {
+        material.color.copy(base)
+        if (style.color !== null) material.color.lerp(style.color, style.mix)
+      }
     }
   }
 }

@@ -82,7 +82,7 @@ export function connectPalmHologram(
   }).catch((error: unknown) => {
     if (!ownsCanvas()) return
     publishStatus('failed')
-    console.warn('Spatial workspace renderer is unavailable', error)
+    if (import.meta.env.DEV) console.warn('Spatial workspace renderer is unavailable', error)
   })
 
   return {

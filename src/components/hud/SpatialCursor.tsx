@@ -43,7 +43,7 @@ export function SpatialCursor({ runtime, spatialChannel }: SpatialCursorProps) {
   }, [runtime, spatialChannel])
 
   return (
-    <div ref={cursorRef} className="spatial-cursor" data-state="normal" aria-hidden="true">
+    <div ref={cursorRef} className="spatial-cursor" data-state="idle" aria-hidden="true">
       <span className="cursor-reticle" />
       <span className="cursor-dot" />
       <span className="cursor-tick cursor-tick-x" />

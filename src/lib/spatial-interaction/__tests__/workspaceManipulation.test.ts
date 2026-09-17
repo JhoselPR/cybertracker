@@ -82,6 +82,32 @@ function pointerFor(position: { x: number; y: number; z: number }): Position2D {
 }
 
 describe('workspace manipulation isolation', () => {
+  const expectCleanWorkspace = (state: ReturnType<SpatialInteractionEngine['reset']>) => {
+    expect(state.workspace).toMatchObject({
+      selectedObjectId: 'core', pendingMaterializationObjectId: 'core', hoveredObjectId: null, grabbedObjectId: null,
+    })
+    expect(state.workspace.objects.every((object) => !object.visible && object.mode === 'hidden' && object.transform === null)).toBe(true)
+    expect(state).toMatchObject({
+      hovered: false, grabbed: false, transform: null, cursorState: 'normal',
+      debug: {
+        grabOffset: null, depthRatio: 1,
+        rotation: { initialHandQuaternion: null },
+        twoHand: { secondaryTrackId: null, initialScale: null },
+      },
+    })
+  }
+
+  it('completes the official CORE materialize, target, grab, move, and place path', () => {
+    const h = harness()
+    const materialized = h.run()
+    expect(materialized.workspace.objects.find(({ id }) => id === 'core')).toMatchObject({ visible: true, mode: 'palm-anchored' })
+    expect(h.run({ pointer: center }).hoveredObjectId).toBe('core')
+    expect(h.run({ pointer: center, events: [pinch('pinchstart', center)] }).grabbedObjectId).toBe('core')
+    const moved = h.run({ pointer: { x: 0.6, y: 0.5 }, events: [pinch('pinchmove', { x: 0.6, y: 0.5 })] })
+    const released = h.run({ pointer: { x: 0.6, y: 0.5 }, events: [pinch('pinchend', { x: 0.6, y: 0.5 })] })
+    expect(released.workspace.objects.find(({ id }) => id === 'core')).toMatchObject({ mode: 'free', transform: moved.transform })
+  })
+
   it('preserves a hidden transform across valid anchors until explicit rematerialization', () => {
     const h = harness()
     h.run({ anchorX: -0.4 })
@@ -190,5 +216,48 @@ describe('workspace manipulation isolation', () => {
     }
     expect(h.engine.workspace.getObject('core').transform).toEqual(coreTransform)
     expect(h.engine.workspace.getObjects().filter(({ visible }) => visible)).toHaveLength(3)
+  })
+
+  it('reset during free clears every workspace object and queues only CORE', () => {
+    const h = harness()
+    h.run()
+    h.engine.workspace.materialize('orb', { position: { x: -1, y: 0, z: 0 }, quaternion: identity, scale: 0.8 })
+    const corePointer = pointerFor(h.engine.workspace.getObject('core').transform!.position)
+    h.run({ pointer: corePointer, events: [pinch('pinchstart', corePointer)] })
+    h.run({ pointer: corePointer, events: [pinch('pinchend', corePointer)] })
+    expectCleanWorkspace(h.engine.reset(h.now() + 1))
+  })
+
+  it('reset during one-hand grab clears capture, transforms, hover, and depth/rotation state', () => {
+    const h = harness()
+    h.run()
+    h.run({ pointer: center, events: [pinch('pinchstart', center)] })
+    h.run({ pointer: { x: 0.6, y: 0.5 }, events: [pinch('pinchmove', { x: 0.6, y: 0.5 })], quaternion: turn(0.4), depthScale: 1.2 })
+    expectCleanWorkspace(h.engine.reset(h.now() + 1))
+  })
+
+  it('reset during two-hand resize clears secondary ownership and queues only CORE', () => {
+    const h = harness()
+    h.run()
+    h.run({ pointer: center, events: [pinch('pinchstart', center)] })
+    const timestamp = h.now() + 16
+    const twoHand = h.run({ samples: [sample(2, timestamp, 0.45), sample(3, timestamp, 0.55, true)] })
+    expect(twoHand.interactionState).toBe('two-hand')
+    expectCleanWorkspace(h.engine.reset(h.now() + 1))
+  })
+
+  it('tracking loss releases only the captured object and preserves unrelated workspace transforms', () => {
+    const h = harness()
+    h.run()
+    const orbTransform = { position: { x: -1.4, y: 0, z: 0.25 }, quaternion: identity, scale: 0.8 }
+    h.engine.workspace.materialize('orb', orbTransform)
+    h.engine.selectForMaterialization('cube')
+    h.run({ anchorX: 0.6, pointer: { x: 0.8, y: 0.5 } })
+    expect(h.run({ anchorX: 0.6, pointer: { x: 0.8, y: 0.5 }, events: [pinch('pinchstart', { x: 0.8, y: 0.5 })] }).grabbedObjectId).toBe('cube')
+    const cancelled = h.run({ pointer: { x: 0.8, y: 0.5 }, events: [pinch('pinchend', { x: 0.8, y: 0.5 }, 'tracking_lost')] })
+    expect(cancelled.workspace.objects.find(({ id }) => id === 'cube')?.mode).toBe('free')
+    expect(cancelled.workspace.objects.find(({ id }) => id === 'orb')?.transform).toEqual(orbTransform)
+    const recovered = h.run({ pointer: { x: 0.8, y: 0.5 } })
+    expect(recovered.workspace.objects.find(({ id }) => id === 'orb')?.transform).toEqual(orbTransform)
   })
 })
