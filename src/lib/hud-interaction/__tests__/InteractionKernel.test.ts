@@ -30,6 +30,15 @@ function harness() {
 }
 
 describe('InteractionKernel hit testing and selection', () => {
+  it('starts with diagnostics off until explicitly enabled in development', () => {
+    const initial = createInitialSnapshot()
+    const bridge = new InteractionBridge(initial)
+    const kernel = new InteractionKernel(initial, (next) => bridge.setSnapshot(next), () => viewport, true)
+    expect(bridge.getSnapshot().debug).toBe(false)
+    kernel.toggleDebug()
+    expect(bridge.getSnapshot().debug).toBe(true)
+  })
+
   it('defensively rejects debug activation when production diagnostics are disabled', () => {
     const initial = createInitialSnapshot(false)
     const bridge = new InteractionBridge(initial)

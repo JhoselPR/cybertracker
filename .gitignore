@@ -4,6 +4,8 @@ dist/
 *.tsbuildinfo
 .atl/
 .codegraph/
+.impeccable/
+openspec/
 
 # Logs
 logs

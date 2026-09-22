@@ -29,7 +29,7 @@ function initialPanels(): Readonly<Record<string, Readonly<HudPanelState>>> {
   })])))
 }
 
-export function createInitialSnapshot(debug = import.meta.env.DEV): UiSemanticSnapshot {
+export function createInitialSnapshot(debug = false): UiSemanticSnapshot {
   return Object.freeze({
     hoveredId: null,
     pressedId: null,

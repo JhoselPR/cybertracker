@@ -1,6 +1,6 @@
 # Cybertracker
 
-Cybertracker 1.0 is an experimental browser spatial-interaction workspace controlled with hand gestures from a standard RGB webcam.
+Cybertracker 1.1 is an experimental, browser-based three-object workspace controlled with hand gestures from a standard RGB webcam. Camera processing runs in the browser session; no account or backend is required.
 
 It estimates **relative visual depth**, not metric depth, and it does not perform true 3D hand tracking. The experience maps 2D landmarks, apparent palm scale, and palm orientation into a stable camera-aligned workspace.
 
@@ -11,11 +11,11 @@ npm ci
 npm run dev
 ```
 
-Open the localhost URL in a modern browser, grant camera access, and keep your hand clearly visible. Camera APIs require a secure context: use `localhost` during local development, or HTTPS/a secure tunnel when testing from another device.
+Open the localhost URL in a modern browser, select **INITIALIZE INTERFACE**, dismiss the introduction, grant camera access, and keep your hand clearly visible. Camera APIs require a secure context: use `localhost` during local development, or HTTPS/a secure tunnel when testing from another device. WebGL2 and a first-load model download are also required.
 
-## Official 30–60 second demo
+## 30–60 second demo
 
-1. Dismiss the introduction and allow camera access.
+1. Initialize the interface, dismiss the introduction, and allow camera access.
 2. Show an open palm to materialize **CORE**.
 3. Point at CORE, pinch to grab it, then move your hand laterally.
 4. Move the pinching hand toward and away from the camera to change relative depth.
@@ -32,7 +32,7 @@ Open the localhost URL in a modern browser, grant camera access, and keep your h
 - Independent **CORE**, **CUBE**, and **ORB** objects in one workspace.
 - Keyboard, mouse, touch, and hand-operated HUD controls for CORE, CUBE, ORB, HIDE, and RESET.
 - One Three.js scene, one WebGL renderer, and one renderer animation loop.
-- Development-only diagnostics, landmark canvas, and depth-trace copying.
+- Development-only diagnostics, landmark canvas, and depth-trace copying, off by default; use **DIAGNOSTICS OFF** in the development HUD to enable them.
 
 ## Architecture
 
@@ -142,4 +142,4 @@ CORE, CUBE, and ORB are stable singletons with independent transforms and visibi
 
 ## Future work
 
-Possible future work—not shipped in 1.0—includes deeper accessibility validation, broader device/browser profiling, offline model delivery, and research into depth-capable hardware. Physics, persistence, multiplayer, backends, and additional ML are not part of the current product.
+Possible future work—not shipped in 1.1—includes deeper accessibility validation, broader device/browser profiling, offline model delivery, and research into depth-capable hardware. Physics, persistence, multiplayer, backends, and additional ML are not part of the current product.
