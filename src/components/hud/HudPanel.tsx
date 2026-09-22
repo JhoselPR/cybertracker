@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { HudPanelState, InteractionRuntime, UiPoint } from '../../lib/interaction-bridge'
 import { HudButton } from './HudButton'
+import { inspectorLayoutForViewport, type InspectorLayout } from './responsiveLayout'
 
 interface HudPanelProps {
   runtime: InteractionRuntime
@@ -17,6 +18,11 @@ export function HudPanel({ runtime, panel, hoveredId, pressedId, capturedId, dra
   const panelRef = useRef<HTMLElement>(null)
   const headerRef = useRef<HTMLDivElement>(null)
   const positionRef = useRef(panel.position)
+  const [layout, setLayout] = useState<InspectorLayout>(() => typeof window === 'undefined'
+    ? 'free'
+    : inspectorLayoutForViewport(window.innerWidth, window.innerHeight))
+  const layoutRef = useRef(layout)
+  const [collapsed, setCollapsed] = useState(layout === 'portrait-docked')
   const headerId = `panel-header:${panel.id}`
   const closeId = `panel-close:${panel.id}`
 
@@ -27,14 +33,27 @@ export function HudPanel({ runtime, panel, hoveredId, pressedId, capturedId, dra
 
   useLayoutEffect(() => {
     positionRef.current = panel.position
-    applyPosition(panel.position)
+    if (layout === 'free') applyPosition(panel.position)
+    else panelRef.current?.style.removeProperty('transform')
     runtime.kernel.registry.invalidate(headerId)
-  }, [headerId, panel.position, runtime])
+  }, [headerId, layout, panel.position, runtime])
+
+  useEffect(() => {
+    const updateLayout = () => {
+      const nextLayout = inspectorLayoutForViewport(window.innerWidth, window.innerHeight)
+      if (nextLayout === layoutRef.current) return
+      layoutRef.current = nextLayout
+      setLayout(nextLayout)
+      setCollapsed(nextLayout === 'portrait-docked')
+    }
+    window.addEventListener('resize', updateLayout)
+    return () => window.removeEventListener('resize', updateLayout)
+  }, [])
 
   useEffect(() => {
     const header = headerRef.current
     const panelNode = panelRef.current
-    if (!header || !panelNode) return
+    if (!header || !panelNode || layout !== 'free') return
     const unregister = runtime.kernel.registerTarget({
       id: headerId,
       kind: 'panel-header',
@@ -50,18 +69,31 @@ export function HudPanel({ runtime, panel, hoveredId, pressedId, capturedId, dra
           headerHeight: header.offsetHeight,
         }),
         applyLivePosition: (position) => position ? applyPosition(position) : applyPosition(positionRef.current),
+        onDragStart: () => { panelNode.dataset.directManipulation = 'true' },
+        onDragEnd: () => { delete panelNode.dataset.directManipulation },
+        onDragCancel: () => { delete panelNode.dataset.directManipulation },
       },
     })
     runtime.kernel.handleViewportChange()
-    return unregister
-  }, [headerId, panel.id, runtime])
+    return () => {
+      delete panelNode.dataset.directManipulation
+      unregister()
+    }
+  }, [headerId, layout, panel.id, runtime])
 
   useEffect(() => {
     runtime.kernel.registry.update(headerId, { zRank: panel.z * 1000 })
   }, [headerId, panel.z, runtime])
 
   return (
-    <section ref={panelRef} className="hud-panel" style={{ zIndex: panel.z + 20 }} aria-labelledby={`${panel.id}-title`}>
+    <section
+      ref={panelRef}
+      className="hud-panel"
+      style={{ zIndex: panel.z + 20 }}
+      aria-labelledby={`${panel.id}-title`}
+      data-layout={layout}
+      data-collapsed={collapsed || undefined}
+    >
       <div
         ref={headerRef}
         className="hud-panel-header"
@@ -74,7 +106,7 @@ export function HudPanel({ runtime, panel, hoveredId, pressedId, capturedId, dra
         <HudButton
           runtime={runtime}
           id={closeId}
-          label={`Close ${title} panel`}
+          label={layout === 'free' ? `Close ${title} panel` : `${collapsed ? 'Expand' : 'Collapse'} ${title} panel`}
           className="panel-close"
           kind="control"
           zRank={panel.z * 1000 + 1}
@@ -82,12 +114,13 @@ export function HudPanel({ runtime, panel, hoveredId, pressedId, capturedId, dra
           pressed={pressedId === closeId}
           captured={capturedId === closeId}
           dragging={dragTargetId === closeId}
-          onActivate={() => runtime.kernel.closePanel(panel.id)}
+          ariaExpanded={layout === 'free' ? undefined : !collapsed}
+          onActivate={() => layout === 'free' ? runtime.kernel.closePanel(panel.id) : setCollapsed((value) => !value)}
         >
-          <span aria-hidden="true">CLOSE</span>
+          <span aria-hidden="true">{layout === 'free' ? 'CLOSE' : collapsed ? 'EXPAND' : 'COLLAPSE'}</span>
         </HudButton>
       </div>
-      <div className="hud-panel-content">{children}</div>
+      <div className="hud-panel-content" hidden={collapsed}>{children}</div>
     </section>
   )
 }

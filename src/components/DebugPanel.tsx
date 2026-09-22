@@ -54,6 +54,13 @@ export function DebugPanel({ snapshot, semantics, getDepthTraceJSON }: DebugPane
         <span>{snapshot.hands.length} HAND{snapshot.hands.length === 1 ? '' : 'S'}</span>
       </div>
 
+      {import.meta.env.DEV ? (
+        <div className="debug-depth-actions">
+          <button type="button" onClick={() => void copyDepthTrace()}>COPY DEPTH TRACE</button>
+          <span className="debug-copy-status" role="status" aria-live="polite">{copyStatus}</span>
+        </div>
+      ) : null}
+
       {snapshot.hands.map((hand) => (
         <div className="debug-hand" key={hand.trackId}>
           <div className="debug-hand-heading">
@@ -150,12 +157,6 @@ export function DebugPanel({ snapshot, semantics, getDepthTraceJSON }: DebugPane
             <span>WORLD Z</span><span>{spatialPosition?.z.toFixed(3) ?? '—'}</span>
             <span>VELOCITY</span><span>{depth?.velocity.toFixed(3) ?? '—'}</span>
           </div>
-          {import.meta.env.DEV ? (
-            <div className="debug-depth-actions">
-              <button type="button" onClick={() => void copyDepthTrace()}>COPY DEPTH TRACE</button>
-              <span className="debug-copy-status" role="status" aria-live="polite">{copyStatus}</span>
-            </div>
-          ) : null}
         </div>
         <p className="debug-hint">Press R to reset the hologram to palm-anchored mode.</p>
         <div className="debug-depth">
