@@ -1,4 +1,5 @@
-import { Suspense, useMemo, useState } from 'react'
+import { Suspense, useMemo, useRef, useState } from 'react'
+import { LandingScene, type LandingSceneStatus } from './landing/LandingScene'
 import { createWorkspaceBoundary, type WorkspaceBoundary, type WorkspaceLoader } from './workspaceBoundary'
 
 type EntryPhase = 'landing' | 'starting' | 'active'
@@ -22,16 +23,36 @@ const gestures = [
 
 function LandingLedger({ phase, onInitialize, onTransitionEnd }: Pick<AppViewProps, 'phase' | 'onInitialize' | 'onTransitionEnd'>) {
   const starting = phase === 'starting'
+  const [sceneStatus, setSceneStatus] = useState<LandingSceneStatus>('loading')
+  // The workspace takes over only once both the CSS close and the 3D entry flight have finished.
+  const exitRef = useRef({ closed: false, flown: false, done: false })
+  const finishWhenReady = () => {
+    const exit = exitRef.current
+    if (!exit.closed || !exit.flown || exit.done) return
+    exit.done = true
+    onTransitionEnd()
+  }
 
   return (
     <section
       className="landing-ledger"
       data-transitioning={starting || undefined}
+      data-scene={sceneStatus}
       aria-label="Cybertracker spatial interaction protocol"
       onAnimationEnd={(event) => {
-        if (event.target === event.currentTarget && event.animationName === 'ledger-close') onTransitionEnd()
+        if (event.target !== event.currentTarget || event.animationName !== 'ledger-close') return
+        exitRef.current.closed = true
+        finishWhenReady()
       }}
     >
+      <LandingScene
+        entering={starting}
+        onStatusChange={setSceneStatus}
+        onEntryComplete={() => {
+          exitRef.current.flown = true
+          finishWhenReady()
+        }}
+      />
       <div className="landing-region r-closed-frame closed-frame" aria-hidden="true" />
       <p className="landing-region r-product-register product-register"><strong>CYBERTRACKER 1.1</strong> / LOCAL VISION SYSTEM</p>
       <p className="landing-region r-protocol-register protocol-register">SPATIAL INTERACTION PROTOCOL</p>

@@ -87,7 +87,7 @@ components:
 
 **Creative North Star: "The Neon Blacksite Interface"**
 
-Cybertracker is a deep-black local-vision terminal illuminated by electric cyan, with selective magenta and chartreuse signals. The landing earns consent before any camera or spatial runtime mounts; an authored SVG hand hologram makes spatial hand interaction immediately legible. The workspace then frames the live camera with layered angular instruments that report only authoritative interaction state.
+Cybertracker is a deep-black local-vision terminal illuminated by electric cyan, with selective magenta and chartreuse signals. The landing earns consent before any camera or spatial runtime mounts. Behind it, a lazily loaded WebGL megacity — rain, fog, neon signage, air traffic and bloom — frames a 3D wireframe hand that cycles through the app's own gestures, so spatial hand interaction is immediately legible and the product feels like a place, not a form. The workspace then frames the live camera with layered angular instruments that report only authoritative interaction state.
 
 The built world is deliberately asymmetric, dimensional, and finite. Controlled bloom, luminous edges, navy gradients, and translucent plates are approved material choices, not ambient spectacle. Product truth still wins: this layer may present engine state, but it never invents telemetry or owns gesture classification, object transforms, depth, renderer scheduling, or recovery lifecycles.
 
@@ -95,9 +95,9 @@ The built world is deliberately asymmetric, dimensional, and finite. Controlled 
 
 - Closed perimeter framing with layered clipped rails and one dominant action axis.
 - Electric cyan carries illumination and structure; chartreuse marks activation/selection; magenta marks alternate joints and captured ownership.
-- A geometric SVG hand uses a bright cyan primary contour, magenta secondary articulation, chartreuse/magenta joints, blue depth planes, and contained bloom.
+- A 3D wireframe hand built on MediaPipe's 21-point topology (cyan bones, magenta joints) stands on a holographic projector in the landing city; the authored SVG hand remains the no-WebGL2 and forced-colors fallback.
 - High-opacity navy plates protect essential text over the unpredictable camera field.
-- Every transition terminates; direct manipulation remains immediate.
+- Every runtime transition terminates; direct manipulation remains immediate. The landing alone may loop: its 3D scene and a rare title signal flicker.
 
 ## Colors
 
@@ -145,7 +145,7 @@ The palette uses black/navy depth, cold text, and three disciplined neon roles. 
 
 ## Layout
 
-The landing keeps the clearance-ledger information architecture but amplifies its visual hierarchy: product and protocol registers span the top; the dominant title and truthful premise hold the left; a five-cell gesture rail crosses the middle; a luminous articulated hand hologram occupies the center-right; pre-flight conditions sit on a navy rail; and one chartreuse CTA anchors low left. Static diagonal cyan/magenta light streaks and layered radial fields add spatial depth without looping. Portrait and compact landscape remove the hologram rather than shrinking it, but retain stronger navy/cyan/magenta atmosphere, illuminated title edges, and a luminous CTA.
+The landing keeps the clearance-ledger information architecture but amplifies its visual hierarchy: product and protocol registers span the top; the dominant title and truthful premise hold the left; a five-cell gesture rail crosses the middle; a luminous articulated hand hologram occupies the center-right; pre-flight conditions sit on a navy rail; and one chartreuse CTA anchors low left. When WebGL2 is available a full-bleed city scene replaces the static atmosphere: the hand hologram is framed right of centre on landscape screens and centred behind a stronger scrim on portrait. A left and bottom scrim plus scanlines keep the title column legible, plates lean in 3D toward the pointer (or device tilt where no permission prompt is needed), and the title materializes with a one-time chromatic glitch. Without WebGL2 the static streaks, radial fields and SVG hand remain.
 
 The runtime preserves the same five instruments and responsive topology, now expressed as angular, layered navy plates with brighter cyan perimeter rails, short cyan/magenta top segments, magenta terminal markers, and deep translucent backing. The camera remains dominant. Selected rows use chartreuse plus a cyan lower rail; capture and panel ownership may use magenta; inactive information stays cold and quiet. The sole `NODE // INSPECTOR` keeps the existing free-drag and docking path.
 
@@ -153,17 +153,17 @@ Spacing follows a 4px base rhythm. The primary workspace inset is 20px and adapt
 
 ### Runtime boundary
 
-The landing owns no camera, MediaPipe, Three.js, WebGL, video, canvas, tracker, or workspace lifecycle. `INITIALIZE INTERFACE` immediately preloads and mounts the lazy `Workspace` boundary while the landing closes; animation never delays runtime initialization. One camera lifecycle, interaction runtime, spatial runtime, renderer, and renderer animation loop remain authoritative after entry. High-frequency transforms stay outside React state.
+The landing owns no camera, MediaPipe, video, tracker, or workspace lifecycle. Its only WebGL context belongs to the decorative city scene: `src/landing/CityScene.ts` is dynamic-imported after first paint, its canvas is created after mount (never in server markup), and it is disposed with `forceContextLoss()` when the entry flight ends or the landing unmounts. `INITIALIZE INTERFACE` immediately preloads and mounts the lazy `Workspace` boundary while the landing closes; animation never delays runtime initialization. One camera lifecycle, interaction runtime, spatial runtime, renderer, and renderer animation loop remain authoritative after entry. High-frequency transforms stay outside React state.
 
 ### Motion and accessibility
 
-Landing close and single scan finish in 700ms. The truthful boot plate has one finite 420ms frame assembly and one 680ms cyan-to-magenta acquisition sweep; tracker loading marks rotate once, not continuously. Workspace activation finishes in 160ms; semantic color feedback uses 120–140ms; inspector viewport correction uses 200ms and is disabled during live drag. Cursor, object, and panel drag positions have no easing. Reduced motion resolves entry and activation in 1ms and collapses both boot effects to 1ms.
+Landing close, single scan and the 3D entry flight (camera dives through the hand into a cyan flash) finish together in 1100ms; the workspace takes over only when both the CSS close and the flight report completion. The city scene pauses in hidden tabs and lowers rain density and bloom when frames stay slower than 24ms. The truthful boot plate has one finite 420ms frame assembly and one 680ms cyan-to-magenta acquisition sweep; tracker loading marks rotate once, not continuously. Workspace activation finishes in 160ms; semantic color feedback uses 120–140ms; inspector viewport correction uses 200ms and is disabled during live drag. Cursor, object, and panel drag positions have no easing. Reduced motion resolves entry and activation in 1ms, collapses both boot effects to 1ms, renders the city as a single still frame, and removes title glitches, CTA sheen and plate tilt.
 
 Source order follows reading order. The initial CTA receives focus; controls retain visible focus, semantic buttons, scoped status announcements, text or geometry alongside color, forced-colors support, safe-area protection, and keyboard/pointer/hand parity. Canvases remain non-interactive presentation layers when equivalent state exists in DOM instruments.
 
 ## Elevation & Depth
 
-The system uses controlled optical depth. Navy gradients establish plate layers; cyan edge light and soft offset shadows separate controls from the camera; contained bloom belongs to the hologram, CTA, selected state, and movable inspector. No full-screen blur or constant pulse is used.
+The system uses controlled optical depth. Navy gradients establish plate layers; cyan edge light and soft offset shadows separate controls from the camera; contained bloom belongs to the hologram, CTA, selected state, and movable inspector. No full-screen blur or constant pulse is used in the runtime; the landing city is the one deliberate exception.
 
 ### Shadow Vocabulary
 
@@ -209,7 +209,7 @@ Suspense displays `INITIALIZING LOCAL VISION` and `LOADING HAND TRACKING`; track
 
 ### Do:
 
-- **Do** defer every runtime dependency until the landing CTA is activated.
+- **Do** defer every runtime dependency until the landing CTA is activated. The landing city scene is decorative, lazily imported, and must never import MediaPipe or tracking code.
 - **Do** derive labels, states, inspector values, and cursor treatment from existing semantic snapshots and channels.
 - **Do** preserve one camera lifecycle, interaction runtime, spatial runtime, renderer, and animation loop.
 - **Do** keep the camera field dominant and use cyan illumination, chartreuse selection, and magenta capture selectively.
@@ -220,6 +220,6 @@ Suspense displays `INITIALIZING LOCAL VISION` and `LOADING HAND TRACKING`; track
 
 - **Don't** add fake coordinates, confidence, uptime, threat levels, network telemetry, or simulated boot percentages.
 - **Don't** move gesture, spatial, depth, transform, hit-testing, lifecycle, renderer, or per-frame ownership into React presentation code.
-- **Don't** add fake boot percentages/logs, idle scans, glow pulses, glitch loops, parallax, or ornamental drag lag.
-- **Don't** add another inspector, drag implementation, font, image dependency, decorative canvas, or SaaS-style card grid.
+- **Don't** add fake boot percentages/logs, idle scans, glow pulses, glitch loops, parallax, or ornamental drag lag to the runtime workspace. The landing may use its 3D scene, pointer tilt and rare title flicker; it still never fakes telemetry.
+- **Don't** add another inspector, drag implementation, font, image dependency, SaaS-style card grid, or any decorative canvas beyond the single landing city scene.
 - **Don't** treat the approved desktop comp as stronger evidence than the shipped responsive behavior and final `ship` disposition.
