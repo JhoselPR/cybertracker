@@ -75,7 +75,7 @@ button:focus-visible {
 
 .landing-ledger[data-transitioning="true"] {
   pointer-events: none;
-  animation: ledger-close 700ms cubic-bezier(.2, .8, .2, 1) both;
+  animation: ledger-close 1100ms cubic-bezier(.2, .8, .2, 1) both;
 }
 
 .landing-ledger[data-transitioning="true"]::after {
@@ -88,7 +88,7 @@ button:focus-visible {
   height: 100%;
   background: #63cbc1;
   opacity: 0;
-  animation: ledger-scan 700ms cubic-bezier(.2, .8, .2, 1) both;
+  animation: ledger-scan 1100ms cubic-bezier(.2, .8, .2, 1) both;
 }
 
 .landing-region { position: absolute; margin: 0; }
@@ -1708,4 +1708,194 @@ body,
   .runtime-loading::before,
   .boot-sequence::after,
   .runtime-loading::after { animation-duration: 1ms; }
+}
+
+/* Immersive landing — lazy WebGL megacity, holographic hand, 3D-tilted overlay. */
+.landing-scene {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.landing-scene-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  animation: scene-materialize 1400ms cubic-bezier(.2, .8, .2, 1) 80ms both;
+}
+/* CRT scanlines and chromatic edge vignette above the city. */
+.landing-scene::before {
+  content: "";
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  background:
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, .22) 0 1px, transparent 1px 3px),
+    radial-gradient(ellipse at 50% 50%, transparent 55%, rgba(255, 60, 199, .07) 78%, rgba(1, 3, 8, .72) 100%);
+  mix-blend-mode: multiply;
+  opacity: 0;
+}
+/* Legibility scrim: protects the title column and the pre-flight rail. */
+.landing-scene::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  background:
+    linear-gradient(90deg, rgba(1, 3, 8, .9) 0%, rgba(1, 3, 8, .72) 26%, rgba(1, 3, 8, .18) 50%, transparent 62%, rgba(1, 3, 8, .5) 100%),
+    linear-gradient(0deg, rgba(1, 3, 8, .82) 0%, transparent 32%),
+    linear-gradient(180deg, rgba(1, 3, 8, .7) 0%, transparent 14%);
+  opacity: 0;
+}
+.landing-entry-flash {
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  background: radial-gradient(circle at 50% 55%, #f4feff 0%, #7af4ff 22%, rgba(40, 125, 255, .65) 52%, rgba(255, 60, 199, .25) 74%, transparent 92%);
+  mix-blend-mode: screen;
+  opacity: var(--entry-flash, 0);
+}
+
+.landing-ledger[data-scene="ready"] { background: var(--neon-void); }
+.landing-ledger:not([data-scene="ready"]) .landing-scene-canvas { display: none; }
+.landing-ledger[data-scene="ready"]::before { opacity: 0; }
+.landing-ledger[data-scene="ready"] .landing-scene::before,
+.landing-ledger[data-scene="ready"] .landing-scene::after { opacity: 1; transition: opacity 900ms ease-out; }
+.landing-ledger[data-scene="ready"] .vector-field { display: none; }
+.landing-ledger[data-scene="ready"] .closed-frame { border-color: rgba(56, 232, 255, .42); }
+.landing-ledger[data-scene="ready"] .preflight-rail {
+  background: linear-gradient(155deg, rgba(5, 22, 44, .9), rgba(2, 8, 22, .86));
+  backdrop-filter: blur(10px) saturate(1.3);
+}
+.landing-ledger[data-scene="ready"] .gesture-frame { background: rgba(2, 9, 22, .78); backdrop-filter: blur(6px); }
+.landing-ledger[data-scene="ready"] .vector-label {
+  top: 16%;
+  color: var(--neon-cyan);
+  text-shadow: 0 0 8px rgba(56, 232, 255, .7);
+}
+.landing-ledger[data-scene="ready"] .boot-sequence {
+  top: auto;
+  bottom: max(6%, env(safe-area-inset-bottom));
+  min-height: 0;
+  padding: 16px 20px;
+  translate: -50% 0;
+}
+
+.landing-region,
+.access-label { z-index: 4; }
+
+/* Pointer-driven 3D tilt: each plate leans and drifts by its own depth. */
+.hero-title,
+.hero-premise,
+.gesture-frame,
+.gesture-cell,
+.preflight-rail,
+.preflight-title,
+.requirement,
+.initialize-interface,
+.camera-note,
+.vector-label {
+  --depth: 8;
+  transform:
+    perspective(1400px)
+    translate3d(calc(var(--tilt-x, 0) * var(--depth) * -1px), calc(var(--tilt-y, 0) * var(--depth) * -1px), 0)
+    rotateX(calc(var(--tilt-y, 0) * 6deg))
+    rotateY(calc(var(--tilt-x, 0) * -8deg));
+  transition: transform 220ms cubic-bezier(.2, .8, .2, 1);
+  will-change: transform;
+}
+.hero-title { --depth: 26; }
+.hero-premise { --depth: 16; }
+.gesture-frame,
+.gesture-cell { --depth: 12; }
+.initialize-interface { --depth: 20; }
+.preflight-rail { --depth: 4; }
+.vector-label { --depth: 30; }
+
+/* Title: one glitch materialization, then a rare signal flicker. */
+.hero-title span { position: relative; animation: title-glitch-in 900ms steps(1, end) both; }
+.hero-title span:last-child { animation-delay: 120ms; }
+.hero-title span:first-child { animation: title-glitch-in 900ms steps(1, end) both, title-flicker 7s 1.6s infinite; }
+.hero-title span:last-child { animation: title-glitch-in 900ms steps(1, end) 120ms both, title-flicker 9s 3.2s infinite; }
+
+.initialize-interface { overflow: hidden; }
+.initialize-interface > span::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 -40%;
+  width: 30%;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .55), transparent);
+  translate: 0 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.initialize-interface:hover > span::after,
+.initialize-interface:focus-visible > span::after { animation: cta-sheen 700ms cubic-bezier(.2, .8, .2, 1) 1 both; }
+
+@keyframes scene-materialize {
+  0% { opacity: 0; filter: saturate(2) brightness(2.2) blur(6px); clip-path: inset(48% 0); }
+  35% { opacity: 1; clip-path: inset(18% 0); }
+  100% { opacity: 1; filter: none; clip-path: inset(0); }
+}
+
+@keyframes title-glitch-in {
+  0% { opacity: 0; clip-path: inset(0 0 100% 0); }
+  10% { opacity: 1; clip-path: inset(12% 0 64% 0); translate: -14px 0; text-shadow: -4px 0 #ff3cc7, 4px 0 #38e8ff; }
+  22% { clip-path: inset(58% 0 8% 0); translate: 10px 0; text-shadow: 5px 0 #ff3cc7, -5px 0 #287dff; }
+  34% { clip-path: inset(0 0 42% 0); translate: -6px 0; }
+  46% { clip-path: inset(30% 0 20% 0); translate: 4px 0; text-shadow: -3px 0 #c8ff36, 3px 0 #ff3cc7; }
+  60% { clip-path: inset(-30% -10%); translate: -2px 0; text-shadow: 2px 0 #ff3cc7, -2px 0 #38e8ff; }
+  72%, 100% { opacity: 1; clip-path: inset(-30% -10%); translate: 0 0; }
+}
+
+@keyframes title-flicker {
+  0%, 93%, 100% { translate: 0 0; clip-path: inset(-30% -10%); }
+  94% { translate: -6px 0; clip-path: inset(22% 0 52% 0); text-shadow: -3px 0 #ff3cc7, 3px 0 #38e8ff; }
+  95% { translate: 5px 0; clip-path: inset(61% 0 9% 0); text-shadow: 4px 0 #ff3cc7, -4px 0 #287dff; }
+  96% { translate: 0 0; clip-path: inset(-30% -10%); opacity: .72; }
+  97% { opacity: 1; }
+}
+
+@keyframes cta-sheen {
+  0% { opacity: 0; translate: 0 0; }
+  20% { opacity: 1; }
+  100% { opacity: 0; translate: 520% 0; }
+}
+
+@media (max-width: 480px) and (orientation: portrait) {
+  .landing-ledger[data-scene="ready"] .preflight-rail { background: transparent; backdrop-filter: none; }
+  .landing-scene::after {
+    background:
+      linear-gradient(180deg, rgba(1, 3, 8, .82) 0%, rgba(1, 3, 8, .55) 30%, rgba(1, 3, 8, .62) 58%, rgba(1, 3, 8, .1) 72%, rgba(1, 3, 8, .9) 100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing-scene-canvas { animation: none; opacity: 1; }
+  .hero-title span,
+  .hero-title span:first-child,
+  .hero-title span:last-child { animation: none; }
+  .initialize-interface:hover > span::after,
+  .initialize-interface:focus-visible > span::after { animation: none; }
+  .hero-title,
+  .hero-premise,
+  .gesture-frame,
+  .gesture-cell,
+  .preflight-rail,
+  .preflight-title,
+  .requirement,
+  .initialize-interface,
+  .camera-note,
+  .vector-label { transform: none; transition: none; }
+  .landing-ledger[data-scene="ready"] .landing-scene::before,
+  .landing-ledger[data-scene="ready"] .landing-scene::after { transition: none; }
+}
+
+@media (forced-colors: active) {
+  .landing-scene { display: none; }
+  .landing-ledger[data-scene="ready"] .vector-field { display: block; }
 }

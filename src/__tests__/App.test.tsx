@@ -23,6 +23,8 @@ describe('Cybertracker 1.1 entry boundary', () => {
     expect(html).not.toContain('BLACKSITE CLEARANCE LEDGER')
     expect(html).not.toContain('<video')
     expect(html).not.toContain('<canvas')
+    expect(html).toContain('class="landing-scene"')
+    expect(html).toContain('data-scene="loading"')
     expect(html).not.toContain('workspace-runtime')
     expect(loadWorkspace).not.toHaveBeenCalled()
   })

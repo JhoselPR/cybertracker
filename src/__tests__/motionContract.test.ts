@@ -12,7 +12,7 @@ const ruleFor = (selector: string): string => {
 
 describe('Cybertracker motion contract', () => {
   it('keeps activation and state motion finite and within the approved timing bands', () => {
-    expect(ruleFor('.landing-ledger[data-transitioning="true"]')).toContain('700ms')
+    expect(ruleFor('.landing-ledger[data-transitioning="true"]')).toContain('1100ms')
     expect(ruleFor('.tracker-shell')).toContain('workspace-activate 160ms')
     expect(ruleFor('.object-ledger-row')).toContain('140ms')
     expect(ruleFor('.hud-panel')).toContain('transform 200ms')
@@ -33,5 +33,15 @@ describe('Cybertracker motion contract', () => {
     expect(reducedMotion).toContain('.hud-panel[data-direct-manipulation="true"]')
     expect(reducedMotion).toContain('animation-duration: 1ms')
     expect(reducedMotion).toContain('transition: none')
+  })
+
+  it('stills the immersive landing overlay when reduced motion is requested', () => {
+    const immersive = styles.slice(styles.indexOf('/* Immersive landing'))
+    const reducedMotion = immersive.slice(immersive.indexOf('@media (prefers-reduced-motion: reduce)'))
+
+    expect(immersive).toContain('.landing-scene')
+    expect(reducedMotion).toContain('.hero-title span')
+    expect(reducedMotion).toContain('animation: none')
+    expect(reducedMotion).toContain('transform: none')
   })
 })
